@@ -6,6 +6,7 @@ import {
   BookOpen,
   Code2,
   Download,
+  Gauge,
   ExternalLink,
   GitMerge,
   Layers,
@@ -23,14 +24,17 @@ import { generateSampleCsv, parseTransactionCsv } from './csvImport';
 import { buildEvidenceCardSvg } from './evidenceCard';
 import { GraphCanvas } from './GraphCanvas';
 import {
+  AUTO_RISK_LENS_ID,
   ICIJ_LENSES,
   MULE_LENSES,
   RedStringEngine,
   computeNameCandidates,
+  type AccountRiskRow,
   type Benchmark,
   type CaseKind,
   type DuplicateCandidate,
   type EvasionResult,
+  type FeedbackStatus,
   type FreezeBlast,
   type GraphEdge,
   type GraphNode,
@@ -66,6 +70,8 @@ export function App() {
   const [freezeMetrics, setFreezeMetrics] = useState<FreezeBlast | null>(null);
   const [keystones, setKeystones] = useState<Keystone[]>([]);
   const [benchmark, setBenchmark] = useState<Benchmark | null>(null);
+  const [riskRows, setRiskRows] = useState<AccountRiskRow[]>([]);
+  const [feedbackNote, setFeedbackNote] = useState<string | null>(null);
   const [csvName, setCsvName] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState<boolean>(false);
@@ -111,6 +117,7 @@ export function App() {
     setFreezeMetrics(null);
     setEvasion({ smurfed: false, extraHop: false, delayed: false, burnerDevice: false });
     setTightened(false);
+    setFeedbackNote(null);
     setCsvName(csv?.name ?? null);
 
     if (!engineRef.current) {
@@ -146,6 +153,8 @@ export function App() {
       );
     }
 
+    // Scores must exist before the lens pre-count reads a.risk_score.
+    setRiskRows(kind === 'mule' ? engine.computeAutoRiskScores().rows : []);
     setBenchmark(kind === 'mule' ? engine.benchmark() : null);
     setKeystones(kind === 'mule' ? engine.keystones().rows : []);
     setEvasionMatrix(kind === 'mule' && !csv ? engine.evaluateEvasion(false) : []);
@@ -287,6 +296,7 @@ export function App() {
 
   function handleSelectNode(node: GraphNode) {
     setSelectedNode(node);
+    setFeedbackNote(null);
     const engine = engineRef.current;
     if (!engine) return;
 
@@ -307,9 +317,32 @@ export function App() {
     buildSubgraph(caseKind, focusRef.current, next);
   }
 
-  function inspectKeystone(k: Keystone) {
-    buildSubgraph(caseKind, new Set([k.id]), frozenId);
-    handleSelectNode({ id: k.id, label: k.holder.slice(0, 22), type: 'Account', flagged: true, groundTruth: k.groundTruth });
+  function inspectAccount(id: string, holder: string, groundTruth: boolean) {
+    buildSubgraph(caseKind, new Set([id]), frozenId);
+    handleSelectNode({ id, label: holder.slice(0, 22), fullLabel: holder, type: 'Account', flagged: true, groundTruth });
+  }
+
+  /** Stamp or clear analyst feedback, re-score, and report how many other accounts gained risk. */
+  function handleFeedback(accountId: string, status: FeedbackStatus | null) {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const before = new Map(riskRows.map((r) => [r.id, r.score]));
+    const run = engine.setAccountFeedback(accountId, status);
+    const { rows } = engine.computeAutoRiskScores();
+    setRiskRows(rows);
+    setKeystones(engine.keystones().rows);
+    setLensCounts((c) => ({ ...c, [AUTO_RISK_LENS_ID]: rows.filter((r) => r.score > 0).slice(0, 10).length }));
+    setLastRun(run);
+    setCustomCypher(run.cypher);
+
+    const raised = rows.filter((r) => r.id !== accountId && r.score > (before.get(r.id) ?? 0));
+    setFeedbackNote(
+      status === 'CONFIRMED_MULE'
+        ? `Confirmed mule. Score is now 100 (HIGH). ${raised.length} neighbor account${raised.length === 1 ? '' : 's'} got a higher risk score${raised.length ? `: ${raised.slice(0, 4).map((r) => r.id).join(', ')}${raised.length > 4 ? '…' : ''}` : '.'}`
+        : status === 'WHITELISTED_BENIGN'
+          ? 'Whitelisted. Score is now 0 (BENIGN). The account is removed from alerts and keystones.'
+          : 'Feedback cleared. The account has its automatic score again.',
+    );
   }
 
   function handleToggleMerge(cand: DuplicateCandidate) {
@@ -503,6 +536,11 @@ export function App() {
   }
 
   const lenses = useMemo(() => (caseKind === 'mule' ? MULE_LENSES : ICIJ_LENSES), [caseKind]);
+  const riskAlerts = riskRows.filter((r) => r.score > 0).slice(0, 10);
+  const whitelisted = riskRows.filter((r) => r.feedback === 'WHITELISTED_BENIGN');
+  const selectedRisk =
+    caseKind === 'mule' && selectedNode?.type === 'Account' ? riskRows.find((r) => r.id === selectedNode.id) : undefined;
+  const highHits = riskRows.filter((r) => r.tier === 'HIGH');
 
   return (
     <div className="app-shell">
@@ -603,6 +641,46 @@ export function App() {
                     </>
                   )}
                 </div>
+
+                {caseKind === 'mule' && (
+                  <>
+                    <div className="section-label">Auto Risk Scorer (0–100, Unlabeled)</div>
+                    <div className="card risk-card">
+                      <div className="risk-card-lede">
+                        <Gauge size={13} /> Uses 0 ground-truth labels. Click an account to open its dossier.
+                      </div>
+                      {riskAlerts.length === 0 && whitelisted.length === 0 ? (
+                        <div className="risk-empty">No account shows mule behavior.</div>
+                      ) : (
+                        [...riskAlerts, ...whitelisted].map((r) => (
+                          <button
+                            key={r.id}
+                            className={`risk-row ${selectedNode?.id === r.id ? 'active' : ''}`}
+                            onClick={() => inspectAccount(r.id, r.holder, r.groundTruth)}
+                          >
+                            <span className={`risk-pill risk-${r.tier.toLowerCase()}`}>{r.score}</span>
+                            <span className="risk-main">
+                              <span className="risk-name">
+                                {r.holder} <span className="mono risk-id">{r.id}</span>
+                              </span>
+                              <span className="risk-chips">
+                                {r.reasons.map((why) => (
+                                  <span key={why} className="reason-chip">{why}</span>
+                                ))}
+                              </span>
+                            </span>
+                            <span className={`risk-tier risk-tier-${r.tier.toLowerCase()}`}>{r.tier}</span>
+                          </button>
+                        ))
+                      )}
+                      {benchmark && benchmark.totalGt > 0 && highHits.length > 0 && (
+                        <div className="table-foot" style={{ padding: '6px 2px 0' }}>
+                          Check against IBM labels (not used for scoring): {highHits.filter((r) => r.groundTruth).length} of {highHits.length} HIGH accounts are real launderers.
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
 
                 <div className="section-label">Live Cypher 25 Detective Lenses</div>
                 {lenses.map((l) => (
@@ -1007,6 +1085,44 @@ relate serve --database data/cases/mule_daily_case.rl --mcp 7475`}</pre>
                 </div>
               </div>
 
+              {selectedRisk && (
+                <div className="card">
+                  <div className="section-label">Auto Risk Score & Analyst Feedback</div>
+                  <div className="risk-dossier-head">
+                    <span className={`risk-pill risk-pill-lg risk-${selectedRisk.tier.toLowerCase()}`}>{selectedRisk.score}</span>
+                    <span className={`risk-tier risk-tier-${selectedRisk.tier.toLowerCase()}`}>{selectedRisk.tier}</span>
+                  </div>
+                  {selectedRisk.reasons.length > 0 && (
+                    <div className="risk-chips" style={{ marginBottom: 10 }}>
+                      {selectedRisk.reasons.map((why) => (
+                        <span key={why} className="reason-chip">{why}</span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="feedback-btns">
+                    <button
+                      className={`btn ${selectedRisk.feedback === 'CONFIRMED_MULE' ? '' : 'btn-primary'}`}
+                      onClick={() =>
+                        handleFeedback(selectedRisk.id, selectedRisk.feedback === 'CONFIRMED_MULE' ? null : 'CONFIRMED_MULE')
+                      }
+                    >
+                      <ShieldAlert size={13} />
+                      {selectedRisk.feedback === 'CONFIRMED_MULE' ? 'Undo Confirm Mule' : 'Confirm Mule (+Propagate Risk)'}
+                    </button>
+                    <button
+                      className="btn btn-benign"
+                      onClick={() =>
+                        handleFeedback(selectedRisk.id, selectedRisk.feedback === 'WHITELISTED_BENIGN' ? null : 'WHITELISTED_BENIGN')
+                      }
+                    >
+                      <ShieldCheck size={13} />
+                      {selectedRisk.feedback === 'WHITELISTED_BENIGN' ? 'Undo Whitelist' : 'Whitelist Benign (Payroll/Merchant)'}
+                    </button>
+                  </div>
+                  {feedbackNote && <div className="feedback-note">{feedbackNote}</div>}
+                </div>
+              )}
+
               {caseKind === 'mule' && selectedNode.type === 'Account' && freezeMetrics && (
                 <div className="card" style={{ background: frozenId === selectedNode.id ? '#E6EFF8' : undefined }}>
                   <div className="section-label">Counterfactual Freeze Impact (1–3 Hops)</div>
@@ -1041,7 +1157,7 @@ relate serve --database data/cases/mule_daily_case.rl --mcp 7475`}</pre>
                   <button
                     key={k.id}
                     className={`keystone-row ${selectedNode?.id === k.id ? 'active' : ''}`}
-                    onClick={() => inspectKeystone(k)}
+                    onClick={() => inspectAccount(k.id, k.holder, k.groundTruth)}
                   >
                     <span className="keystone-rank">{i + 1}</span>
                     <span style={{ flex: 1, minWidth: 0 }}>

@@ -384,7 +384,7 @@ def write_cypher_seed(bundle: dict, cypher_path: Path):
 
 def run_relate_cli(db_path: Path, query: str) -> dict:
     proc = subprocess.run(
-        [RELATE_BIN, "-d", str(db_path), "--json", query],
+        [RELATE_BIN, "--max-rows", "0", "-d", str(db_path), "--json", query],
         capture_output=True,
         text=True,
         check=True,
@@ -602,17 +602,336 @@ def export_sar_vault(db_path: Path, vault_dir: Path) -> int:
     return len(rows)
 
 
+# ---------------------------------------------------------------------------
+# --mode blind: label-free triage -> RelateDB risk scoring -> post-hoc evaluation
+# ---------------------------------------------------------------------------
+
+def blind_triage(parquet_path: str, window_start: datetime, window_hours: int,
+                 n_seeds: int = 80, max_tx: int = 1200) -> dict:
+    """Step 1. Label-free DuckDB triage. No SQL here may reference "Is Laundering"."""
+    t0 = time.time()
+    con = duckdb.connect(":memory:")
+    w_lo = window_start.strftime("%Y/%m/%d %H:%M")
+    w_hi = (window_start + timedelta(hours=window_hours)).strftime("%Y/%m/%d %H:%M")
+    con.execute(f"""
+        CREATE TEMP TABLE w AS
+        SELECT file_row_number AS rn, "Timestamp" AS ts_str,
+               epoch(strptime("Timestamp", '%Y/%m/%d %H:%M'))::BIGINT AS ts,
+               "From Bank" AS from_bank, "Account" AS from_acc,
+               "To Bank" AS to_bank, "Account.1" AS to_acc,
+               "Amount Paid" AS amount, "Payment Currency" AS currency, "Payment Format" AS payment_format
+        FROM read_parquet('{parquet_path}', file_row_number = true)
+        WHERE "Timestamp" >= '{w_lo}' AND "Timestamp" < '{w_hi}'
+          AND "Account" <> "Account.1" AND "Amount Paid" > 0
+    """)
+    con.execute("""
+        CREATE TEMP TABLE feat AS
+        WITH i AS (SELECT to_acc AS acc, sum(amount) AS total_in, count(*) AS in_cnt,
+                          count(DISTINCT from_acc) AS unique_senders, min(ts) AS first_in FROM w GROUP BY 1),
+             o AS (SELECT from_acc AS acc, sum(amount) AS total_out, count(*) AS out_cnt,
+                          count(DISTINCT to_acc) AS unique_receivers, min(ts) AS first_out FROM w GROUP BY 1)
+        SELECT acc, total_in, total_out, in_cnt, out_cnt, unique_senders, unique_receivers,
+               total_out / NULLIF(total_in, 0) AS pass_through_ratio,
+               CASE WHEN first_out >= first_in THEN first_out - first_in END AS min_dwell_sec
+        FROM i JOIN o USING (acc)
+    """)
+    con.execute(f"""
+        CREATE TEMP TABLE seeds AS
+        SELECT * FROM feat
+        WHERE pass_through_ratio BETWEEN 0.70 AND 1.08 AND in_cnt >= 2 AND out_cnt >= 2
+        ORDER BY unique_senders + unique_receivers DESC, in_cnt + out_cnt DESC, min_dwell_sec NULLS LAST, acc
+        LIMIT {n_seeds}
+    """)
+    # 1-hop neighbourhood of the seeds. ponytail: uniform deterministic sample when it exceeds max_tx.
+    rows = con.execute(f"""
+        SELECT rn, ts_str, ts, from_bank, from_acc, to_bank, to_acc, amount, currency, payment_format FROM w
+        WHERE from_acc IN (SELECT acc FROM seeds) OR to_acc IN (SELECT acc FROM seeds)
+        ORDER BY hash(rn), rn LIMIT {max_tx}
+    """).fetchall()
+    rows_in_window = con.execute("SELECT count(*) FROM w").fetchone()[0]
+    candidates = con.execute(
+        "SELECT count(*) FROM feat WHERE pass_through_ratio BETWEEN 0.70 AND 1.08 AND in_cnt >= 2 AND out_cnt >= 2"
+    ).fetchone()[0]
+    seed_ids = [r[0] for r in con.execute("SELECT acc FROM seeds").fetchall()]
+
+    accounts, txs = {}, []
+    for rn, ts_str, ts, fb, fa, tb, ta, amt, cur, pf in rows:
+        for acc, bank in ((fa, fb), (ta, tb)):
+            accounts.setdefault(acc, {
+                "id": acc, "bank_id": int(bank), "holder_name": synth_holder_name(acc, int(bank)),
+                "account_age_days": 15 + (int(hashlib.md5(acc.encode()).hexdigest(), 16) % 900),
+                "is_seed": acc in seed_ids,
+            })
+        txs.append({"tx_id": f"TX-{rn}", "row": int(rn), "from_id": fa, "to_id": ta, "amount": round(float(amt), 2),
+                    "currency": str(cur), "payment_format": str(pf), "ts": int(ts), "ts_str": str(ts_str)})
+    return {
+        "meta": {
+            "case_id": "CASE-IBM-BLIND-001",
+            "title": "Blind (unlabeled) Daily Mule Risk Scan (IBM AMLworld HI-Small)",
+            "mode": "blind",
+            "source_parquet": os.path.basename(parquet_path),
+            "window_start": w_lo, "window_end": w_hi, "window_hours": window_hours,
+            "rows_in_window": int(rows_in_window),
+            "triage_candidates": int(candidates),
+            "seed_count": len(seed_ids),
+            "duckdb_scan_ms": round((time.time() - t0) * 1000, 1),
+            "account_count": len(accounts), "tx_count": len(txs),
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+        },
+        "accounts": list(accounts.values()),
+        "transactions": txs,
+    }
+
+
+def write_blind_cypher_seed(bundle: dict, cypher_path: Path):
+    """No label properties are written here; labels are attached only after scoring (Step 3)."""
+    lines = [
+        f"CREATE (:Account {{id: '{a['id']}', bank_id: {a['bank_id']}, holder_name: '{a['holder_name']}', "
+        f"account_age_days: {a['account_age_days']}, is_seed: {str(a['is_seed']).lower()}}});"
+        for a in bundle["accounts"]
+    ]
+    lines += [
+        f"MATCH (a:Account {{id: '{t['from_id']}'}}), (b:Account {{id: '{t['to_id']}'}}) "
+        f"CREATE (a)-[:SENT {{tx_id: '{t['tx_id']}', amount: {t['amount']}, currency: '{t['currency']}', "
+        f"payment_format: '{t['payment_format']}', ts: {t['ts']}, ts_str: '{t['ts_str']}'}}]->(b);"
+        for t in bundle["transactions"]
+    ]
+    cypher_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _add(points: int, reason: str) -> str:
+    return (f"SET a.risk_score = a.risk_score + {points}, "
+            f"a.risk_reasons = a.risk_reasons + ['{reason} +{points}'] RETURN count(a) AS n")
+
+
+TIER_Q = ("MATCH (a:Account) SET a.risk_tier = CASE WHEN a.risk_score >= 60 THEN 'HIGH' "
+          "WHEN a.risk_score >= 35 THEN 'MEDIUM' ELSE 'LOW' END RETURN count(a) AS n")
+WHITELIST_Q = ("MATCH (:Judgment {status: 'WHITELISTED_BENIGN'})-[:DECIDED]->(a:Account) "
+               "SET a.risk_score = 0, a.risk_reasons = ['whitelisted_benign'] RETURN count(a) AS n")
+
+# Step 2. Pure Cypher scoring. Uses only SENT topology, amounts and timestamps; never is_laundering*.
+BLIND_SCORING = [
+    ("init", "MATCH (a:Account) OPTIONAL MATCH ()-[i:SENT]->(a) WITH a, coalesce(sum(i.amount), 0) AS tin "
+             "OPTIONAL MATCH (a)-[o:SENT]->() WITH a, tin, coalesce(sum(o.amount), 0) AS tout "
+             "SET a.total_in = tin, a.total_out = tout, a.risk_score = 0, a.risk_reasons = [] RETURN count(a) AS n"),
+    ("pass_through", "MATCH (a:Account) WHERE a.total_in > 0 AND a.total_out >= 0.75 * a.total_in "
+                     "AND a.total_out <= 1.05 * a.total_in " + _add(30, "pass_through")),
+    ("rapid_relay", "MATCH (a:Account) WHERE EXISTS { MATCH (s:Account)-[t1:SENT]->(a)-[t2:SENT]->(d:Account) "
+                    "WHERE t2.ts >= t1.ts AND t2.ts - t1.ts <= 3600 } " + _add(25, "rapid_relay")),
+    ("fan_burst", "MATCH (a:Account) OPTIONAL MATCH (s:Account)-[:SENT]->(a) WITH a, count(DISTINCT s) AS ns "
+                  "OPTIONAL MATCH (a)-[:SENT]->(d:Account) WITH a, ns, count(DISTINCT d) AS nd "
+                  "WHERE ns >= 3 OR nd >= 3 " + _add(20, "fan_burst")),
+    ("circular", "MATCH (a:Account) WHERE EXISTS { MATCH (a)-[:SENT]->(b:Account)-[:SENT]->(a) WHERE a <> b } "
+                 "OR EXISTS { MATCH (a)-[:SENT]->(b:Account)-[:SENT]->(c:Account)-[:SENT]->(a) "
+                 "WHERE a <> b AND b <> c AND a <> c } " + _add(25, "circular")),
+    ("whitelist", WHITELIST_Q),
+    # Freeze first-pass scores so propagation reads them, not values updated mid-statement.
+    ("snapshot", "MATCH (a:Account) SET a.base_score = a.risk_score RETURN count(a) AS n"),
+    ("propagation", "MATCH (a:Account) WHERE EXISTS { MATCH (a)-[:SENT]-(h:Account) WHERE h.base_score >= 60 } "
+                    "OR EXISTS { MATCH (a)-[:SENT]-(:Account)<-[:DECIDED]-(:Judgment {status: 'CONFIRMED_MULE'}) } "
+                    "SET a.risk_score = CASE WHEN a.risk_score + 15 > 100 THEN 100 ELSE a.risk_score + 15 END, "
+                    "a.risk_reasons = a.risk_reasons + ['neighbour_of_high_risk +15'] RETURN count(a) AS n"),
+    ("whitelist_final", WHITELIST_Q),
+    ("tier", TIER_Q),
+]
+
+
+def blind_score(db_path: Path, run_ts: str) -> dict:
+    counts = {}
+    for name, q in BLIND_SCORING:
+        counts[name] = run_relate_cli(db_path, q)["data"][0]["n"]
+    counts["judgments"] = run_relate_cli(db_path, (
+        "MATCH (a:Account {risk_tier: 'HIGH'}) "
+        "CREATE (j:Judgment {id: 'JDG-BLIND-' + a.id, name: 'JDG-BLIND-' + a.id, actor: 'blind-risk-scorer', "
+        f"run_at: '{run_ts}', status: 'PREDICTED_HIGH_RISK', risk_score: a.risk_score, "
+        "detectors: a.risk_reasons})-[:DECIDED]->(a) RETURN count(j) AS n"))["data"][0]["n"]
+    return counts
+
+
+def blind_attach_labels(parquet_path: str, db_path: Path, bundle: dict, w_lo: str, w_hi: str) -> dict:
+    """Step 3a. Runs only after scoring. Reads held-out labels by Parquet row number and writes them to the .rl."""
+    con = duckdb.connect(":memory:")
+    con.execute("CREATE TEMP TABLE slice_rows (rn BIGINT)")
+    con.executemany("INSERT INTO slice_rows VALUES (?)", [(t["row"],) for t in bundle["transactions"]])
+    labels = dict(con.execute(f"""
+        SELECT p.file_row_number, p."Is Laundering"
+        FROM read_parquet('{parquet_path}', file_row_number = true) p JOIN slice_rows s ON p.file_row_number = s.rn
+    """).fetchall())
+    # Whole-window account base rate, so the triage step's own lift is visible too.
+    # Plus the label rate of the triage filter's full candidate pool (same filter as blind_triage).
+    win_accs, win_pos, cand, cand_pos = con.execute(f"""
+        WITH w AS (SELECT "Account" AS fa, "Account.1" AS ta, "Amount Paid" AS amount, "Is Laundering" AS y
+                   FROM read_parquet('{parquet_path}')
+                   WHERE "Timestamp" >= '{w_lo}' AND "Timestamp" < '{w_hi}'
+                     AND "Account" <> "Account.1" AND "Amount Paid" > 0),
+             accs AS (SELECT fa AS acc, y FROM w UNION ALL SELECT ta, y FROM w),
+             pos AS (SELECT DISTINCT acc FROM accs WHERE y = 1),
+             i AS (SELECT to_acc AS acc, sum(amount) AS ti, count(*) AS ic FROM (SELECT ta AS to_acc, amount FROM w) GROUP BY 1),
+             o AS (SELECT fa AS acc, sum(amount) AS tout, count(*) AS oc FROM w GROUP BY 1),
+             c AS (SELECT acc FROM i JOIN o USING (acc)
+                   WHERE tout / NULLIF(ti, 0) BETWEEN 0.70 AND 1.08 AND ic >= 2 AND oc >= 2)
+        SELECT (SELECT count(DISTINCT acc) FROM accs), (SELECT count(*) FROM pos),
+               (SELECT count(*) FROM c), (SELECT count(*) FROM c WHERE acc IN (SELECT acc FROM pos))
+    """).fetchone()
+
+    pos_accs = set()
+    for t in bundle["transactions"]:
+        t["is_laundering"] = labels[t["row"]] == 1
+        if t["is_laundering"]:
+            pos_accs.update((t["from_id"], t["to_id"]))
+    for a in bundle["accounts"]:
+        a["is_laundering_ground_truth"] = a["id"] in pos_accs
+    ids = json.dumps(sorted(pos_accs)).replace('"', "'")
+    pos_tx = json.dumps(sorted(t["tx_id"] for t in bundle["transactions"] if t["is_laundering"])).replace('"', "'")
+    run_relate_cli(db_path, f"MATCH (a:Account) SET a.is_laundering_gt = a.id IN {ids} RETURN count(a) AS n")
+    run_relate_cli(db_path, f"MATCH ()-[t:SENT]->() SET t.is_laundering = t.tx_id IN {pos_tx} RETURN count(t) AS n")
+    return {"window_accounts": int(win_accs), "window_positive_accounts": int(win_pos),
+            "candidate_accounts": int(cand), "candidate_positive_accounts": int(cand_pos)}
+
+
+def _prf(selected: list, n_pos: int, base_rate: float) -> dict:
+    tp = sum(1 for r in selected if r["gt"])
+    prec = tp / len(selected) if selected else 0.0
+    return {"flagged": len(selected), "tp": tp, "fp": len(selected) - tp, "precision": prec,
+            "recall": tp / n_pos if n_pos else None, "lift": prec / base_rate if base_rate else None}
+
+
+def blind_evaluate(db_path: Path, window_stats: dict) -> dict:
+    """Step 3b. Post-hoc account-level evaluation of the frozen predictions."""
+    rows = run_relate_cli(db_path, "MATCH (a:Account) RETURN a.id AS id, a.risk_score AS score, "
+                                   "a.risk_tier AS tier, a.is_laundering_gt AS gt, a.is_seed AS seed")["data"]
+    n_pos = sum(1 for r in rows if r["gt"])
+    base = n_pos / len(rows) if rows else 0.0
+    seeds = [r for r in rows if r["seed"]]
+    return {
+        "accounts": len(rows), "positives": n_pos, "base_rate": base,
+        "tier_counts": {t: sum(1 for r in rows if r["tier"] == t) for t in ("HIGH", "MEDIUM", "LOW")},
+        "high": _prf([r for r in rows if r["tier"] == "HIGH"], n_pos, base),
+        "high_medium": _prf([r for r in rows if r["tier"] in ("HIGH", "MEDIUM")], n_pos, base),
+        "seeds": _prf(seeds, n_pos, base),
+        "window_base_rate": window_stats["window_positive_accounts"] / max(window_stats["window_accounts"], 1),
+        "candidate_rate": window_stats["candidate_positive_accounts"] / max(window_stats["candidate_accounts"], 1),
+        **window_stats,
+    }
+
+
+def write_blind_digest(path: Path, db_path: Path, bundle: dict, ev: dict, counts: dict, run_ts: str):
+    m = bundle["meta"]
+    na = "n/a (no positives in slice)"
+    row = lambda name, r: (f"| {name} | {r['flagged']} | {r['tp']} | {r['fp']} | {r['precision']:.1%} | "
+                           f"{na if r['recall'] is None else format(r['recall'], '.1%')} | "
+                           f"{na if r['lift'] is None else format(r['lift'], '.2f') + 'x'} |")
+    wr, cr = ev["window_base_rate"], ev["candidate_rate"]
+    md = [
+        "# RedString Blind (Unlabeled) Mule Risk Scan",
+        "",
+        f"- **Run:** `{run_ts}`",
+        f"- **Window:** `{m['window_start']}` to `{m['window_end']}` UTC ({m['rows_in_window']:,} non-self Parquet transactions)",
+        f"- **Triage:** {m['triage_candidates']:,} accounts matched the pass-through filter; top {m['seed_count']} kept as seeds (DuckDB `{m['duckdb_scan_ms']} ms`)",
+        f"- **Case file:** `{db_path.name}` ({m['account_count']} accounts, {m['tx_count']} transactions, seeds + 1-hop neighbours)",
+        f"- **Risk tiers:** HIGH {ev['tier_counts']['HIGH']}, MEDIUM {ev['tier_counts']['MEDIUM']}, LOW {ev['tier_counts']['LOW']}",
+        f"- **`PREDICTED_HIGH_RISK` Judgments stamped:** {counts['judgments']}",
+        "",
+        "## Method",
+        "1. DuckDB triage uses only sender, receiver, banks, `Amount Paid` and `Timestamp`. The selection SQL never reads `Is Laundering`. No synthetic rings are injected.",
+        "2. RelateDB Cypher scores each `:Account` 0-100 from graph signals only. Labels are not in the store while scoring runs.",
+        "   - Pass-through (out/in in 0.75..1.05): +30",
+        "   - Rapid relay (in then out within 1h): +25",
+        "   - Fan-in or fan-out (>= 3 distinct counterparties): +20",
+        "   - Circular flow (2-hop or 3-hop cycle): +25",
+        "   - Neighbour of a first-pass HIGH or `CONFIRMED_MULE` account: +15 (cap 100)",
+        "   - `WHITELISTED_BENIGN` Judgment forces 0",
+        "3. After scoring, the held-out IBM labels are joined by Parquet row number and written to `is_laundering_gt`. An account is positive if it takes part in at least one laundering transaction in the slice.",
+        "",
+        "## Signal Hits",
+        "| Signal | Accounts |",
+        "|---|---:|",
+        *[f"| `{k}` | {counts[k]} |" for k in ("pass_through", "rapid_relay", "fan_burst", "circular", "propagation")],
+        "",
+        "## Blind Evaluation (account level)",
+        "",
+        f"- Base laundering rate in the blind slice: **{ev['base_rate']:.2%}** ({ev['positives']} of {ev['accounts']} accounts)",
+        f"- Base laundering rate in the full window: **{wr:.3%}** ({ev['window_positive_accounts']:,} of {ev['window_accounts']:,} accounts)",
+        f"- Rate in the full triage candidate pool: **{cr:.3%}** ({ev['candidate_positive_accounts']} of {ev['candidate_accounts']:,} accounts), "
+        f"which is **{cr / wr:.2f}x** the window rate" if wr else "- Window has no positives.",
+        "",
+        "| Selection | Flagged | TP | FP | Precision | Recall (in slice) | Lift over slice base rate |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+        row("HIGH", ev["high"]),
+        row("HIGH + MEDIUM", ev["high_medium"]),
+        row("Triage seeds only", ev["seeds"]),
+        "",
+        "## Limits",
+        "- Recall is measured inside the slice only. Positives that the triage did not pull into the slice are not counted, so recall against the full window is lower.",
+        "- IBM AMLworld HI-Small is simulated data. Results on real bank data can differ.",
+        "- `Amount Paid` is mixed-currency, so pass-through ratios across currencies are approximate.",
+        "- Thresholds were taken as specified and were not tuned on the labels.",
+        "",
+        "## How to Re-run",
+        "```bash",
+        "python3 scripts/daily_mule_scan.py --mode blind --out-rl data/cases/blind_scan_case.rl \\",
+        "  --out-digest data/cases/blind_digest.md --out-json data/cases/blind_case.json [--date 2022-09-05] [--window-hours 24]",
+        "```",
+    ]
+    path.write_text("\n".join(md) + "\n", encoding="utf-8")
+
+
+def run_blind(args, window_start: datetime, out_rl: Path, out_digest: Path, out_json: Path):
+    print(f"[1/4] Blind DuckDB triage of {args.parquet} (window {args.date} +{args.window_hours}h, no labels)...")
+    bundle = blind_triage(args.parquet, window_start, args.window_hours)
+    m = bundle["meta"]
+    print(f"      {m['rows_in_window']:,} rows in window -> {m['triage_candidates']:,} candidates -> "
+          f"{m['seed_count']} seeds -> {m['account_count']} accounts, {m['tx_count']} txs ({m['duckdb_scan_ms']} ms)")
+
+    print(f"[2/4] Loading {out_rl} and scoring in RelateDB Cypher...")
+    cypher_tmp = out_rl.with_suffix(".cypher")
+    write_blind_cypher_seed(bundle, cypher_tmp)
+    with open(cypher_tmp, "r", encoding="utf-8") as f:
+        subprocess.run([RELATE_BIN, "query", "-d", str(out_rl), "--durability-mode", "everysecond"],
+                       stdin=f, check=True, stdout=subprocess.DEVNULL)
+    cypher_tmp.unlink()
+    run_ts = datetime.now(timezone.utc).isoformat()
+    counts = blind_score(out_rl, run_ts)
+    print(f"      signals: " + ", ".join(f"{k}={counts[k]}" for k in
+          ("pass_through", "rapid_relay", "fan_burst", "circular", "propagation", "judgments")))
+
+    print("[3/4] Post-hoc evaluation against held-out labels...")
+    ws = blind_attach_labels(args.parquet, out_rl, bundle, m["window_start"], m["window_end"])
+    ev = blind_evaluate(out_rl, ws)
+    for k in ("high", "high_medium", "seeds"):
+        r = ev[k]
+        print(f"      {k}: flagged={r['flagged']} TP={r['tp']} precision={r['precision']:.1%} "
+              f"recall={r['recall']} lift={r['lift']} (slice base rate {ev['base_rate']:.2%})")
+    write_blind_digest(out_digest, out_rl, bundle, ev, counts, run_ts)
+
+    print(f"[4/4] Writing JSON bundle -> {out_json}")
+    scores = {r["id"]: r for r in run_relate_cli(out_rl, "MATCH (a:Account) RETURN a.id AS id, a.risk_score AS "
+                                                 "risk_score, a.risk_tier AS risk_tier, a.risk_reasons AS risk_reasons")["data"]}
+    for a in bundle["accounts"]:
+        s = scores[a["id"]]
+        a.update(risk_score=s["risk_score"], risk_tier=s["risk_tier"], risk_reasons=s["risk_reasons"])
+    bundle["blind_eval"] = ev
+    out_json.write_text(json.dumps(bundle), encoding="utf-8")
+    print(f"DONE! Digest: {out_digest} | Store: {out_rl}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Proactive Daily Mule Scanner (Parquet -> Relate .rl)")
+    parser.add_argument("--mode", choices=["demo", "blind"], default="demo",
+                        help="demo: labeled slice + calibration rings (default). blind: label-free triage and scoring")
     parser.add_argument("--parquet", default="data/raw/ibm_hi_small_0.parquet")
     parser.add_argument("--date", default="2022-09-01",
                         help="Scan window start date YYYY-MM-DD, 00:00 UTC (default: 2022-09-01, first day of IBM HI-Small)")
     parser.add_argument("--window-hours", type=int, default=24, help="Scan window length in hours (default: 24)")
-    parser.add_argument("--out-rl", default="data/cases/mule_daily_case.rl")
-    parser.add_argument("--out-digest", default="data/cases/daily_digest.md")
-    parser.add_argument("--out-vault", default="data/cases/sar-vault")
-    parser.add_argument("--out-json", default="web/public/data/mule_case.json")
+    parser.add_argument("--out-rl", help="default: data/cases/mule_daily_case.rl (blind: blind_scan_case.rl)")
+    parser.add_argument("--out-digest", help="default: data/cases/daily_digest.md (blind: blind_digest.md)")
+    parser.add_argument("--out-vault", default="data/cases/sar-vault", help="demo mode only")
+    parser.add_argument("--out-json", help="default: web/public/data/mule_case.json (blind: data/cases/blind_case.json)")
     args = parser.parse_args()
+    blind = args.mode == "blind"
+    args.out_rl = args.out_rl or ("data/cases/blind_scan_case.rl" if blind else "data/cases/mule_daily_case.rl")
+    args.out_digest = args.out_digest or ("data/cases/blind_digest.md" if blind else "data/cases/daily_digest.md")
+    args.out_json = args.out_json or ("data/cases/blind_case.json" if blind else "web/public/data/mule_case.json")
     if args.window_hours <= 0:
         parser.error("--window-hours must be positive")
     try:
@@ -627,6 +946,8 @@ def main():
     out_json.parent.mkdir(parents=True, exist_ok=True)
     if out_rl.exists():
         out_rl.unlink()
+    if blind:
+        return run_blind(args, window_start, out_rl, out_digest, out_json)
 
     print(f"[1/5] Scanning {args.parquet} with DuckDB (window {args.date} +{args.window_hours}h)...")
     bundle = slice_ibm_parquet(args.parquet, window_start, args.window_hours)
