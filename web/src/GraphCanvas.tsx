@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import cytoscape, { type Core } from 'cytoscape';
-import { Maximize2, Pause, Play, RotateCcw, SkipForward, ZoomIn, ZoomOut } from 'lucide-react';
 import type { GraphEdge, GraphNode } from './relateEngine';
 
 interface Props {
@@ -21,16 +20,43 @@ const STEP_MS = 900;
 
 const fmtTs = (ts: number): string => new Date(ts * 1000).toISOString().slice(0, 16).replace('T', ' ').replace(/-/g, '/');
 
-const NODE_COLORS: Record<string, string> = {
-  Account: '#33557A',
-  Device: '#C63D2F',
-  IPSubnet: '#A64D2E',
-  Entity: '#237054',
-  Officer: '#B87D22',
-  Intermediary: '#5E4B8B',
-  Address: '#6D685E',
-  Judgment: '#1F2421',
-};
+interface NodeLook {
+  shape: string;
+  bg: string;
+  border: string;
+  borderWidth: number;
+  borderStyle: 'solid' | 'dashed';
+  size: number;
+}
+
+const PAPER = '#FFFDF9';
+const FLAG: NodeLook = { shape: 'ellipse', bg: '#B8291E', border: '#FBF9F4', borderWidth: 2.5, borderStyle: 'solid', size: 32 };
+
+/** Published-graphic node vocabulary: hollow rings for people, sharp glyphs for infrastructure. */
+function lookFor(n: GraphNode): NodeLook {
+  if (n.frozen) return { shape: 'ellipse', bg: '#FFFFFF', border: '#1D4ED8', borderWidth: 2.5, borderStyle: 'dashed', size: 30 };
+  switch (n.type) {
+    case 'Device':
+    case 'IPSubnet':
+      return { shape: 'diamond', bg: '#141615', border: '#B8291E', borderWidth: 2, borderStyle: 'solid', size: 30 };
+    case 'Entity':
+      return n.flagged
+        ? { ...FLAG, shape: 'round-rectangle', size: 28 }
+        : { shape: 'round-rectangle', bg: PAPER, border: '#1E6046', borderWidth: 2, borderStyle: 'solid', size: 24 };
+    case 'Officer':
+      return n.flagged ? { ...FLAG, size: 30 } : { shape: 'ellipse', bg: PAPER, border: '#9E6B1E', borderWidth: 2, borderStyle: 'solid', size: 24 };
+    case 'Intermediary':
+      return { shape: 'hexagon', bg: '#141615', border: n.flagged ? '#B8291E' : '#141615', borderWidth: 2, borderStyle: 'solid', size: 30 };
+    case 'Address':
+      return { shape: 'rectangle', bg: PAPER, border: '#8C8577', borderWidth: 1.5, borderStyle: 'solid', size: 16 };
+    case 'Judgment':
+      return { shape: 'rectangle', bg: '#141615', border: '#141615', borderWidth: 1, borderStyle: 'solid', size: 14 };
+    default:
+      return n.flagged ? FLAG : { shape: 'ellipse', bg: PAPER, border: '#2A4359', borderWidth: 2, borderStyle: 'solid', size: 24 };
+  }
+}
+
+const HALO_TYPES = new Set(['Account', 'Entity', 'Officer']);
 
 export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelectNode, showTimelapse }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -58,36 +84,21 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
 
     const elements = [
       ...nodes.map((n) => ({
-        data: {
-          id: n.id,
-          label: n.label,
-          nodeType: n.type,
-          bg: n.frozen
-            ? '#3B82F6'
-            : n.flagged
-              ? '#C63D2F'
-              : NODE_COLORS[n.type] || '#33557A',
-          borderColor: n.frozen ? '#1D4ED8' : n.flagged ? '#7F1D1D' : '#FFFDF8',
-          borderWidth: n.flagged || n.frozen ? 3 : 2,
-          size: n.type === 'Device' || n.type === 'IPSubnet' || n.type === 'Intermediary' ? 36 : n.flagged ? 34 : 26,
-          raw: n,
-        },
+        // Judgment audit nodes stay as quiet glyphs; their detail lives in the tooltip.
+        data: { id: n.id, label: n.type === 'Judgment' ? '' : n.label, nodeType: n.type, ...lookFor(n), raw: n },
+        classes: n.flagged && !n.frozen && HALO_TYPES.has(n.type) ? 'flagged' : '',
       })),
       ...edges.map((e) => ({
         data: {
           id: e.id,
           source: e.source,
           target: e.target,
-          label: e.label || '',
-          lineColor: e.severed
-            ? '#9CA3AF'
-            : e.isRedString
-              ? '#C63D2F'
-              : e.highlighted
-                ? '#B87D22'
-                : '#9A8F7A',
+          // The dashed crimson stroke and the legend already say "red string"; text on it only collides.
+          label: e.isRedString || e.type === 'DECIDED' ? '' : e.label || '',
+          lineColor: e.severed ? '#B9B2A4' : e.isRedString ? '#B8291E' : e.highlighted ? '#141615' : '#8C8577',
           lineStyle: e.severed || e.isRedString ? 'dashed' : 'solid',
-          width: e.isRedString ? 2.6 : e.highlighted ? 2.8 : 1.4,
+          width: e.isRedString || e.highlighted ? 2.2 : 1.2,
+          labelColor: e.isRedString ? '#B8291E' : e.highlighted ? '#141615' : '#8C8577',
           ts: e.ts ?? null,
         },
       })),
@@ -96,68 +107,80 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
     const cy = cytoscape({
       container: containerRef.current,
       elements,
-      maxZoom: 1.6,
+      maxZoom: 2.5,
       style: [
         {
           selector: 'node',
           style: {
+            shape: 'data(shape)' as any,
             'background-color': 'data(bg)',
-            label: 'data(label)',
-            color: '#1F2421',
-            'font-size': '10px',
-            'font-family': 'Inter, sans-serif',
-            'font-weight': 600,
-            'text-valign': 'bottom',
-            'text-margin-y': 5,
-            'text-background-color': '#FFFDF8',
-            'text-background-opacity': 0.85,
-            'text-background-padding': '2px',
-            'border-color': 'data(borderColor)',
+            'border-color': 'data(border)',
             'border-width': 'data(borderWidth)',
+            'border-style': 'data(borderStyle)' as any,
             width: 'data(size)',
             height: 'data(size)',
+            label: 'data(label)',
+            color: '#141615',
+            'font-size': '11px',
+            'font-family': 'Inter, sans-serif',
+            'font-weight': 500,
+            'text-valign': 'bottom',
+            'text-margin-y': 6,
+            'text-outline-color': '#F5F2EA',
+            'text-outline-width': 2.5,
           },
+        },
+        {
+          selector: 'node.flagged',
+          style: {
+            'outline-color': '#B8291E',
+            'outline-width': 1,
+            color: '#B8291E',
+            'font-weight': 600,
+          } as any,
         },
         {
           selector: 'node:selected',
           style: {
-            'border-color': '#111827',
-            'border-width': 4,
-          },
+            'underlay-color': '#141615',
+            'underlay-opacity': 0.12,
+            'underlay-padding': 8,
+            'underlay-shape': 'ellipse',
+            'font-weight': 700,
+          } as any,
         },
         {
           selector: 'edge',
           style: {
             width: 'data(width)',
             'line-color': 'data(lineColor)',
+            'line-style': 'data(lineStyle)' as any,
+            'line-dash-pattern': [5, 4],
             'target-arrow-color': 'data(lineColor)',
             'target-arrow-shape': 'triangle',
+            'arrow-scale': 0.75,
             'curve-style': 'bezier',
-            'line-style': 'data(lineStyle)' as any,
             label: 'data(label)',
-            'font-size': '9px',
+            'font-size': '8.5px',
             'font-family': 'JetBrains Mono, monospace',
-            color: '#4A463D',
+            color: 'data(labelColor)',
             'text-rotation': 'autorotate',
-            'text-background-color': '#F6F1E7',
-            'text-background-opacity': 0.88,
-            'text-background-padding': '2px',
-          },
+            'text-outline-color': '#F5F2EA',
+            'text-outline-width': 2.5,
+          } as any,
         },
         {
           selector: 'edge.tl-future',
-          style: { opacity: 0.12 },
+          style: { opacity: 0.1 },
         },
         {
           selector: 'edge.tl-active',
           style: {
-            'line-color': '#C63D2F',
-            'target-arrow-color': '#C63D2F',
-            width: 4,
-            'underlay-color': '#F2B33D',
-            'underlay-opacity': 0.55,
-            'underlay-padding': 4,
-            color: '#7F1D1D',
+            'line-color': '#B8291E',
+            'target-arrow-color': '#B8291E',
+            'line-style': 'solid',
+            width: 3,
+            color: '#B8291E',
             'font-weight': 700,
           } as any,
         },
@@ -165,11 +188,22 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
       layout: {
         name: 'cose',
         animate: false,
-        nodeRepulsion: () => 9500,
-        idealEdgeLength: () => 95,
-        padding: 36,
+        nodeDimensionsIncludeLabels: true,
+        nodeOverlap: 12,
+        gravity: 0.5,
+        numIter: 2500,
+        nodeRepulsion: () => 6000,
+        idealEdgeLength: () => 70,
+        componentSpacing: 40,
+        padding: 48,
       },
     });
+
+    // Small graphs would otherwise fit at max zoom and blow labels up past body-text size.
+    if (cy.zoom() > 1.4) {
+      cy.zoom(1.4);
+      cy.center();
+    }
 
     cy.on('tap', 'node', (evt) => {
       const raw = evt.target.data('raw') as GraphNode;
@@ -182,8 +216,13 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
     cy.on('mouseout', 'node', () => setHover(null));
     cy.on('pan zoom', () => setHover(null));
 
+    // Cytoscape only listens to window resize; the canvas also changes size when the X-Ray drawer opens.
+    const ro = new ResizeObserver(() => cy.resize());
+    ro.observe(containerRef.current);
+
     cyRef.current = cy;
     return () => {
+      ro.disconnect();
       cy.destroy();
       cyRef.current = null;
     };
@@ -251,31 +290,33 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
       {showTimelapse && steps.length > 0 && (
         <div className="timelapse-bar">
           <span className="timelapse-title">Film Reel</span>
-          <button className="btn tl-btn" onClick={togglePlay} title={playing ? 'Pause' : 'Play'}>
-            {playing ? <Pause size={12} /> : <Play size={12} />}
-          </button>
-          <button
-            className="btn tl-btn"
-            onClick={() => {
-              setPlaying(false);
-              setStep((s) => (s === null ? 0 : Math.min(s + 1, last)));
-            }}
-            disabled={step === last}
-            title="Step"
-          >
-            <SkipForward size={12} />
-          </button>
-          <button
-            className="btn tl-btn"
-            onClick={() => {
-              setPlaying(false);
-              setStep(null);
-            }}
-            disabled={step === null}
-            title="Reset to full graph"
-          >
-            <RotateCcw size={12} />
-          </button>
+          <span className="tl-controls">
+            <button className="tl-btn" onClick={togglePlay} title={playing ? 'Pause' : 'Play'}>
+              {playing ? 'PAUSE' : 'PLAY'}
+            </button>
+            <button
+              className="tl-btn"
+              onClick={() => {
+                setPlaying(false);
+                setStep((s) => (s === null ? 0 : Math.min(s + 1, last)));
+              }}
+              disabled={step === last}
+              title="Step forward one timestamp"
+            >
+              STEP
+            </button>
+            <button
+              className="tl-btn"
+              onClick={() => {
+                setPlaying(false);
+                setStep(null);
+              }}
+              disabled={step === null}
+              title="Reset to full graph"
+            >
+              RESET
+            </button>
+          </span>
           <input
             type="range"
             className="timelapse-range"
@@ -297,30 +338,32 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
       )}
       <div className="canvas-wrap">
         <div ref={containerRef} className="cy-container" />
+        {nodes.length === 0 && <div className="empty-canvas">No matching nodes for this view.</div>}
         <div className="canvas-controls">
-          <button className="btn tl-btn" onClick={() => cyRef.current?.fit(undefined, 36)} title="Fit graph">
-            <Maximize2 size={13} />
+          <button onClick={() => cyRef.current?.fit(undefined, 48)} title="Fit graph" aria-label="Fit graph">
+            ⤢
           </button>
-          <button className="btn tl-btn" onClick={() => zoomBy(1.25)} title="Zoom in">
-            <ZoomIn size={13} />
+          <button onClick={() => zoomBy(1.25)} title="Zoom in" aria-label="Zoom in">
+            +
           </button>
-          <button className="btn tl-btn" onClick={() => zoomBy(0.8)} title="Zoom out">
-            <ZoomOut size={13} />
+          <button onClick={() => zoomBy(0.8)} title="Zoom out" aria-label="Zoom out">
+            −
           </button>
         </div>
         {hover && (
           <div className="node-tooltip" style={{ left: hover.x + 14, top: hover.y + 14 }}>
-            <span className="tag tag-blue">{hover.node.type}</span>
+            <div className="node-tooltip-type">{hover.node.type}</div>
             <div className="node-tooltip-label">{hover.node.fullLabel ?? hover.node.label}</div>
             <div className="mono node-tooltip-id">{hover.node.id}</div>
           </div>
         )}
         <div className="legend-float">
-          <span><span className="legend-dot" style={{ background: '#C63D2F' }} />Flagged / Red String</span>
-          <span><span className="legend-dot" style={{ background: '#B87D22' }} />Money / Officer</span>
-          <span><span className="legend-dot" style={{ background: '#33557A' }} />Account</span>
-          <span><span className="legend-dot" style={{ background: '#237054' }} />Shell Entity</span>
-          <span><span className="legend-dot" style={{ background: '#3B82F6' }} />Frozen Node</span>
+          <span className="legend-item"><span className="legend-glyph ring" />Account</span>
+          <span className="legend-item"><span className="legend-glyph flag" />Flagged</span>
+          <span className="legend-item"><span className="legend-glyph diamond" />Device / IP</span>
+          <span className="legend-item"><span className="legend-glyph shell" />Shell entity</span>
+          <span className="legend-item"><span className="legend-glyph frozen" />Frozen</span>
+          <span className="legend-item"><span className="legend-glyph string" />Red string</span>
         </div>
       </div>
     </>
