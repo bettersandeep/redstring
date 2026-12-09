@@ -4,6 +4,7 @@
 
 > Built for the [Relate by Neo4j Hackathon ("Context, Connected")](https://relate.devpost.com/).
 > Runs on [RelateDB](https://relatedb.ai/) `v1.6.0`: Browser WASM, single-file `.rl`, Markdown Vault, and built-in MCP.
+> New to RedString? Read the [User Guide](docs/user-guide.md) or play the [2-minute explainer](docs/how-redstring-works.html).
 
 ## What Makes RedString Different
 
@@ -137,5 +138,5 @@ It also supports manual `workflow_dispatch` with a custom Parquet path.
 data/cases/      mule_daily_case.rl, icij_offshore_case.rl, daily_digest.md, sar-vault/
 scripts/         daily_mule_scan.py, slice_icij_case.py, verify_all.py, start_mcp.sh
 web/             React + Vite + @relate/relate-wasm browser workbench
-docs/            mcp-guide.md, demo-script.md, devpost-submission.md
+docs/            user-guide.md, how-redstring-works.html, mcp-guide.md, demo-script.md, devpost-submission.md
 ```
