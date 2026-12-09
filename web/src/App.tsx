@@ -1,25 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Activity,
-  AlertTriangle,
-  Clock,
-  BookOpen,
-  Code2,
-  Download,
-  Gauge,
-  ExternalLink,
-  GitMerge,
-  Layers,
-  Play,
-  RefreshCw,
-  ShieldAlert,
-  ShieldCheck,
-  Stamp,
-  Snowflake,
-  Terminal,
-  Upload,
-  X,
-} from 'lucide-react';
 import { generateSampleCsv, parseTransactionCsv } from './csvImport';
 import { buildEvidenceCardSvg } from './evidenceCard';
 import { GraphCanvas } from './GraphCanvas';
@@ -89,7 +68,7 @@ export function App() {
   const [evasionMatrix, setEvasionMatrix] = useState<EvasionResult[]>([]);
   const [tightened, setTightened] = useState<boolean>(false);
 
-  const [xrayOpen, setXrayOpen] = useState<boolean>(true);
+  const [xrayOpen, setXrayOpen] = useState<boolean>(false);
   const [customCypher, setCustomCypher] = useState<string>('');
   const [lastRun, setLastRun] = useState<QueryRun | null>(null);
   const [guideOpen, setGuideOpen] = useState<boolean>(() => !localStorage.getItem('redstring-guide-seen'));
@@ -544,173 +523,163 @@ export function App() {
 
   return (
     <div className="app-shell">
-      {/* TOP BAR */}
       <header className="topbar">
         <div className="brand">
-          <div className="brand-mark">RS</div>
-          <div>
-            <div className="brand-title">RedString</div>
-            <div className="brand-sub">RelateDB WASM v1.6.0 · Local-First Graph Investigator</div>
-          </div>
+          <span className="brand-title">RedString</span>
+          <span className="brand-sub">RELATE 1.6</span>
         </div>
 
-        <div className="case-switcher">
-          <button
-            className={`case-tab ${caseKind === 'mule' ? 'active' : ''}`}
-            onClick={() => setCaseKind('mule')}
-          >
-            <ShieldAlert size={14} /> Case 1: Fintech Mule Watchdog (IBM AML)
+        <nav className="case-switcher" aria-label="Case">
+          <button className={`case-tab ${caseKind === 'mule' ? 'active' : ''}`} onClick={() => setCaseKind('mule')}>
+            <span className="case-num">01</span> Fintech Mules
           </button>
-          <button
-            className={`case-tab ${caseKind === 'icij' ? 'active' : ''}`}
-            onClick={() => setCaseKind('icij')}
-          >
-            <Layers size={14} /> Case 2: Real ICIJ Offshore Leaks
+          <button className={`case-tab ${caseKind === 'icij' ? 'active' : ''}`} onClick={() => setCaseKind('icij')}>
+            <span className="case-num">02</span> ICIJ Offshore
           </button>
-        </div>
+        </nav>
 
         <div className="topbar-actions">
-          <span className="pill-badge">
-            {loadStats ? `${loadStats.nodes} nodes · ${loadStats.edges} edges · ${loadStats.loadMs}ms` : 'Booting…'}
+          <span className="load-stat">
+            <span className={`status-dot ${loadStats ? 'dot-forest' : 'dot-muted'}`} />
+            {loadStats ? `${loadStats.nodes} nodes · ${loadStats.edges} edges · ${loadStats.loadMs} ms` : 'Booting'}
           </span>
-          <button className="btn btn-dark" onClick={() => (guideOpen ? closeGuide() : setGuideOpen(true))}>
-            <BookOpen size={13} /> Quick Guide
-          </button>
-          <a className="btn btn-dark" href="./how-it-works.html" target="_blank" rel="noopener">
-            <ExternalLink size={13} /> How It Works
+          <a className="top-link" href="./how-it-works.html" target="_blank" rel="noopener">
+            How It Works
           </a>
-          <button className="btn btn-dark" onClick={handleExportSar}>
-            <Download size={13} /> Export SAR (.md)
+          <button className="top-link" onClick={() => (guideOpen ? closeGuide() : setGuideOpen(true))}>
+            Guide
           </button>
-          <button className="btn btn-dark" onClick={handleSealCard}>
-            <Stamp size={13} /> Seal Case Card (.svg)
+          <button className="top-link" onClick={handleSealCard} title="Download the case card (.svg)">
+            Seal Card
+          </button>
+          <button className="top-link primary" onClick={handleExportSar} title="Download the SAR dossier (.md)">
+            Export SAR
           </button>
         </div>
       </header>
 
-      {/* MAIN 3-COLUMN WORKSPACE */}
       <div className="workspace">
         {/* LEFT SIDEBAR */}
         <aside className="sidebar">
-          <div className="sidebar-tabs">
-            <button
-              className={`sidebar-tab ${sideTab === 'lenses' ? 'active' : ''}`}
-              onClick={() => setSideTab('lenses')}
-            >
-              <Activity size={15} /> Lenses
-            </button>
-            <button
-              className={`sidebar-tab ${sideTab === 'evasion' ? 'active' : ''}`}
-              onClick={() => setSideTab('evasion')}
-            >
-              <AlertTriangle size={15} /> Evasion Lab
-            </button>
-            <button
-              className={`sidebar-tab ${sideTab === 'merge' ? 'active' : ''}`}
-              onClick={() => setSideTab('merge')}
-            >
-              <GitMerge size={15} /> Merger
-            </button>
-            <button
-              className={`sidebar-tab ${sideTab === 'watchdog' ? 'active' : ''}`}
-              onClick={() => setSideTab('watchdog')}
-            >
-              <Clock size={15} /> Daily Cron
-            </button>
-          </div>
+          <nav className="sidebar-tabs" aria-label="Tools">
+            {(
+              [
+                ['lenses', 'Lenses'],
+                ['evasion', 'Evasion'],
+                ['merge', 'Merger'],
+                ['watchdog', 'Cron'],
+              ] as const
+            ).map(([id, label]) => (
+              <button key={id} className={`sidebar-tab ${sideTab === id ? 'active' : ''}`} onClick={() => setSideTab(id)}>
+                {label}
+              </button>
+            ))}
+          </nav>
 
           <div className="sidebar-body">
             {sideTab === 'lenses' && (
               <>
-                <div className="provenance-banner">
-                  {csvName ? (
-                    <>
-                      <strong>Your Local CSV:</strong> <span className="mono">{csvName}</span> parsed and loaded into RelateDB WASM in{' '}
-                      <span className="mono">{loadStats?.loadMs}ms</span>. Zero network bytes, nothing left this tab.
-                    </>
-                  ) : caseKind === 'mule' ? (
-                    <>
-                      <strong>Data Provenance:</strong> 4.15M-row IBM AMLworld HI-Small Parquet sliced by DuckDB in{' '}
-                      <span className="mono">{caseMeta?.duckdb_scan_ms}ms</span>. Device/IP & fuzzy-KYC links are{' '}
-                      <strong>explicitly synthetic</strong> for red-string testing.
-                    </>
-                  ) : (
-                    <>
-                      <strong>100% Real Public Data:</strong> Sliced directly from the official{' '}
-                      <strong>ICIJ Offshore Leaks Database</strong> (Dec 2026 release — Panama/Pandora Papers).
-                    </>
-                  )}
-                </div>
+                <section className="section">
+                  <div className="section-label">Provenance</div>
+                  <p className="prose">
+                    {csvName ? (
+                      <>
+                        <strong>Your local CSV</strong> <span className="mono">{csvName}</span> loaded into RelateDB WASM in{' '}
+                        <span className="mono">{loadStats?.loadMs} ms</span>. Zero network bytes. Nothing left this tab.
+                      </>
+                    ) : caseKind === 'mule' ? (
+                      <>
+                        4.15M-row IBM AMLworld HI-Small Parquet, sliced by DuckDB in{' '}
+                        <span className="mono">{caseMeta?.duckdb_scan_ms} ms</span>. Device, IP, and fuzzy-KYC links are{' '}
+                        <strong>explicitly synthetic</strong> for red-string testing.
+                      </>
+                    ) : (
+                      <>
+                        <strong>Real public data</strong> from the official ICIJ Offshore Leaks Database (Dec 2026 release, Panama
+                        and Pandora Papers).
+                      </>
+                    )}
+                  </p>
+                </section>
 
                 {caseKind === 'mule' && (
-                  <>
-                    <div className="section-label">Auto Risk Scorer (0–100, Unlabeled)</div>
-                    <div className="card risk-card">
-                      <div className="risk-card-lede">
-                        <Gauge size={13} /> Uses 0 ground-truth labels. Click an account to open its dossier.
-                      </div>
-                      {riskAlerts.length === 0 && whitelisted.length === 0 ? (
-                        <div className="risk-empty">No account shows mule behavior.</div>
-                      ) : (
-                        [...riskAlerts, ...whitelisted].map((r) => (
+                  <section className="section">
+                    <div className="section-label">
+                      Auto Risk Scorer <span className="aside">0-100 · unlabeled</span>
+                    </div>
+                    <p className="note">Uses 0 ground-truth labels. Select an account to open its dossier.</p>
+                    {riskAlerts.length === 0 && whitelisted.length === 0 ? (
+                      <p className="note">No account shows mule behavior.</p>
+                    ) : (
+                      <div className="list">
+                        {[...riskAlerts, ...whitelisted].map((r) => (
                           <button
                             key={r.id}
-                            className={`risk-row ${selectedNode?.id === r.id ? 'active' : ''}`}
+                            className={`list-row ${selectedNode?.id === r.id ? 'active' : ''}`}
                             onClick={() => inspectAccount(r.id, r.holder, r.groundTruth)}
                           >
-                            <span className={`risk-pill risk-${r.tier.toLowerCase()}`}>{r.score}</span>
-                            <span className="risk-main">
-                              <span className="risk-name">
-                                {r.holder} <span className="mono risk-id">{r.id}</span>
-                              </span>
-                              <span className="risk-chips">
-                                {r.reasons.map((why) => (
-                                  <span key={why} className="reason-chip">{why}</span>
-                                ))}
+                            <span className="row-main">
+                              <span className="row-title">{r.holder}</span>
+                              <span className="row-sub">{r.id}</span>
+                              {r.reasons.length > 0 && <span className="row-reasons">{r.reasons.join(' · ')}</span>}
+                            </span>
+                            <span className="score-col">
+                              <span className={`score ${TIER_TEXT[r.tier]}`}>{r.score}</span>
+                              <span className="tier">
+                                <span className={`status-dot ${TIER_DOT[r.tier]}`} />
+                                {r.tier}
                               </span>
                             </span>
-                            <span className={`risk-tier risk-tier-${r.tier.toLowerCase()}`}>{r.tier}</span>
                           </button>
-                        ))
-                      )}
-                      {benchmark && benchmark.totalGt > 0 && highHits.length > 0 && (
-                        <div className="table-foot" style={{ padding: '6px 2px 0' }}>
-                          Check against IBM labels (not used for scoring): {highHits.filter((r) => r.groundTruth).length} of {highHits.length} HIGH accounts are real launderers.
-                        </div>
-                      )}
-                    </div>
-                  </>
+                        ))}
+                      </div>
+                    )}
+                    {benchmark && benchmark.totalGt > 0 && highHits.length > 0 && (
+                      <p className="note">
+                        Check against IBM labels (not used for scoring):{' '}
+                        <span className="mono">
+                          {highHits.filter((r) => r.groundTruth).length} of {highHits.length}
+                        </span>{' '}
+                        HIGH accounts are real launderers.
+                      </p>
+                    )}
+                  </section>
                 )}
 
-                <div className="section-label">Live Cypher 25 Detective Lenses</div>
-                {lenses.map((l) => (
-                  <button
-                    key={l.id}
-                    className={`lens-btn ${activeLens === l.id ? 'active' : ''}`}
-                    onClick={() => {
-                      setActiveLens(l.id);
-                      runLens(caseKind, l.id, frozenId);
-                    }}
-                  >
-                    <div className="lens-head">
-                      <span>{l.title}</span>
-                      <span className="count-chip">{lensCounts[l.id] ?? 0}</span>
-                    </div>
-                    <div className="lens-desc">{l.desc}</div>
-                  </button>
-                ))}
+                <section className="section">
+                  <div className="section-label">
+                    Detective Lenses <span className="aside">Cypher 25 · live</span>
+                  </div>
+                  <div className="list">
+                    {lenses.map((l) => (
+                      <button
+                        key={l.id}
+                        className={`list-row lens-row ${activeLens === l.id ? 'active' : ''}`}
+                        onClick={() => {
+                          setActiveLens(l.id);
+                          runLens(caseKind, l.id, frozenId);
+                        }}
+                      >
+                        <span className="row-title">{l.title}</span>
+                        <span className="row-num">{lensCounts[l.id] ?? 0}</span>
+                        <span className="lens-desc">{l.desc}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
 
                 {caseKind === 'mule' && benchmark && (
-                  <>
-                    <div className="section-label" style={{ marginTop: 4 }}>
-                      Ground-Truth Benchmark (IBM HI-Small Slice)
+                  <section className="section">
+                    <div className="section-label">
+                      Ground-Truth Benchmark <span className="aside">IBM HI-Small</span>
                     </div>
                     {benchmark.totalGt === 0 ? (
-                      <div className="card" style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
-                        This dataset has no <span className="mono">is_laundering_gt</span> labels, so precision and recall cannot be measured.
-                      </div>
+                      <p className="note">
+                        This dataset has no <span className="mono">is_laundering_gt</span> labels, so precision and recall cannot be
+                        measured.
+                      </p>
                     ) : (
-                      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+                      <>
                         <table className="mini-table">
                           <thead>
                             <tr>
@@ -718,8 +687,8 @@ export function App() {
                               <th>Hits</th>
                               <th>TP</th>
                               <th>FP</th>
-                              <th>Precision</th>
-                              <th>Recall</th>
+                              <th>Prec</th>
+                              <th>Rec</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -735,17 +704,18 @@ export function App() {
                             ))}
                           </tbody>
                         </table>
-                        <div className="table-foot">
-                          Account-level vs <span className="mono">a.is_laundering_gt</span>. Recall = TP / {benchmark.totalGt} labelled launderers in slice. Each detector targets one typology, so low recall per detector is expected.
-                        </div>
-                      </div>
+                        <p className="note">
+                          Account-level vs <span className="mono">a.is_laundering_gt</span>. Recall = TP / {benchmark.totalGt} labelled
+                          launderers in slice. Each detector targets one typology, so low recall per detector is expected.
+                        </p>
+                      </>
                     )}
-                  </>
+                  </section>
                 )}
 
                 {caseKind === 'mule' && (
-                  <>
-                    <div className="section-label" style={{ marginTop: 4 }}>Bring Your Own Transactions</div>
+                  <section className="section">
+                    <div className="section-label">Bring Your Own Transactions</div>
                     <div
                       className={`dropzone ${dragOver ? 'drag-over' : ''}`}
                       onDragOver={(e) => {
@@ -759,25 +729,26 @@ export function App() {
                         void handleCsvFile(e.dataTransfer.files[0]);
                       }}
                     >
-                      <div style={{ fontSize: 11.5, lineHeight: 1.4 }}>
+                      <p className="prose">
                         Drop a CSV with <span className="mono">from_id,to_id,amount,ts</span> (optional{' '}
-                        <span className="mono">holder_from,holder_to,currency,payment_format</span>). Parsed in-browser, all 4 detectors run instantly.
-                      </div>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <span className="mono">holder_from,holder_to,currency,payment_format</span>). Parsed in-browser. All 4
+                        detectors run at once.
+                      </p>
+                      <div className="button-row">
                         <button className="btn btn-primary" onClick={() => fileInputRef.current?.click()}>
-                          <Upload size={12} /> Upload CSV
+                          Upload CSV
                         </button>
                         <button className="btn" onClick={() => void importCsvText('sample-mule-ring.csv', generateSampleCsv())}>
-                          <Play size={12} /> Sample CSV
-                        </button>
-                        <button className="btn" onClick={handleDownloadSample} title="Download the sample CSV">
-                          <Download size={12} />
+                          Load Sample
                         </button>
                         {csvName && (
                           <button className="btn" onClick={() => void bootCase('mule')}>
-                            <RefreshCw size={12} /> IBM Slice
+                            IBM Slice
                           </button>
                         )}
+                        <button className="text-btn" onClick={handleDownloadSample}>
+                          Download sample
+                        </button>
                       </div>
                       <input
                         ref={fileInputRef}
@@ -791,201 +762,178 @@ export function App() {
                       />
                       {importError && <div className="import-error">{importError}</div>}
                     </div>
-                  </>
+                  </section>
                 )}
               </>
             )}
 
             {sideTab === 'evasion' && (
-              <>
-                <div className="section-label">Flat Bank Rules vs. RelateDB Graph</div>
+              <section className="section">
+                <div className="section-label">Flat Bank Rules vs. Graph</div>
                 {caseKind === 'mule' && csvName ? (
-                  <div className="card">
-                    <div style={{ fontSize: 12.5, marginBottom: 8 }}>
-                      The Evasion Lab mutates the planted IBM mule ring, which is not in your uploaded CSV.
-                    </div>
+                  <>
+                    <p className="prose">The Evasion Lab mutates the planted IBM mule ring, which is not in your uploaded CSV.</p>
                     <button className="btn btn-primary" onClick={() => void bootCase('mule')}>
                       Reload IBM Slice
                     </button>
-                  </div>
+                  </>
                 ) : caseKind !== 'mule' ? (
-                  <div className="card">
-                    <div style={{ fontSize: 12.5, marginBottom: 8 }}>
-                      Switch to <strong>Case 1 (Fintech Mule Watchdog)</strong> to stress-test launderer evasion tricks against flat bank rules.
-                    </div>
+                  <>
+                    <p className="prose">
+                      Switch to <strong>01 Fintech Mules</strong> to stress-test launderer evasion tricks against flat bank rules.
+                    </p>
                     <button className="btn btn-primary" onClick={() => setCaseKind('mule')}>
-                      Switch to Fintech Mule Case
+                      Switch to Fintech Mules
                     </button>
-                  </div>
+                  </>
                 ) : (
                   <>
-                    <div className="card" style={{ fontSize: 12, lineHeight: 1.45 }}>
-                      Attack your own detection rules live. Each click executes a real <strong>Cypher write</strong> inside RelateDB WASM to mutate the flagged mule ring — watch flat rules fail while multi-hop Cypher still catches the path.
-                    </div>
+                    <p className="prose">
+                      Attack your own detection rules. Each click runs a real <strong>Cypher write</strong> in RelateDB WASM to mutate
+                      the flagged mule ring. Flat rules fail. Multi-hop Cypher still catches the path.
+                    </p>
 
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                      <button
-                        className="btn"
-                        disabled={evasion.smurfed}
-                        onClick={() => applyEvasionMutation('smurfed')}
-                      >
-                        1. Split $9,400 into 4 × $2,350 Smurfs {evasion.smurfed && '✓'}
+                    <div className="mutation-list">
+                      {(
+                        [
+                          ['smurfed', 'Split $9,400 into 4 × $2,350 smurfs'],
+                          ['extraHop', 'Insert extra mule hop (MULE-GHOST)'],
+                          ['delayed', 'Add 45-min delay between hops'],
+                          ['burnerDevice', 'Swap mule to burner device'],
+                        ] as const
+                      ).map(([key, label], i) => (
+                        <button
+                          key={key}
+                          className="mutation"
+                          disabled={evasion[key]}
+                          onClick={() => applyEvasionMutation(key)}
+                        >
+                          <span className="row-rank">{String(i + 1).padStart(2, '0')}</span>
+                          {label}
+                          {evasion[key] && <span className="done">APPLIED</span>}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="button-row">
+                      <button className="btn btn-quiet" onClick={() => bootCase('mule')}>
+                        Reset Clean Ring
                       </button>
-                      <button
-                        className="btn"
-                        disabled={evasion.extraHop}
-                        onClick={() => applyEvasionMutation('extraHop')}
-                      >
-                        2. Insert Extra Mule Hop (MULE-GHOST) {evasion.extraHop && '✓'}
-                      </button>
-                      <button
-                        className="btn"
-                        disabled={evasion.delayed}
-                        onClick={() => applyEvasionMutation('delayed')}
-                      >
-                        3. Add 45-Min Delay Between Hops {evasion.delayed && '✓'}
-                      </button>
-                      <button
-                        className="btn"
-                        disabled={evasion.burnerDevice}
-                        onClick={() => applyEvasionMutation('burnerDevice')}
-                      >
-                        4. Swap Mule to Burner Device {evasion.burnerDevice && '✓'}
-                      </button>
-                      <button className="btn btn-primary" onClick={() => bootCase('mule')}>
-                        <RefreshCw size={13} /> Reset Clean Ring
-                      </button>
+                      {!tightened && evasionMatrix.some((r) => r.status === 'missed') && (
+                        <button className="btn btn-primary" onClick={handleTighten}>
+                          Tighten Cypher Rule
+                        </button>
+                      )}
                     </div>
 
                     {evasionMatrix.length > 0 && (
-                      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-                        <table className="mini-table">
-                          <thead>
-                            <tr>
-                              <th>Check</th>
-                              <th>Hits</th>
-                              <th>Result</th>
+                      <table className="mini-table">
+                        <thead>
+                          <tr>
+                            <th>Check</th>
+                            <th>Hits</th>
+                            <th>Result</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {evasionMatrix.map((r) => (
+                            <tr key={r.id}>
+                              <td>
+                                <div style={{ fontWeight: 500 }}>
+                                  <span className="kind-label">{r.kind === 'flat' ? 'FLAT' : 'GRAPH'}</span>
+                                  {r.title}
+                                </div>
+                                <div className="row-note">{r.note}</div>
+                              </td>
+                              <td className="mono">{r.hits}</td>
+                              <td className="mono">
+                                <span className={`meta ${STATUS_TEXT[r.status]}`}>
+                                  <span className={`status-dot ${STATUS_DOT[r.status]}`} />
+                                  {r.status === 'caught' ? 'CAUGHT' : r.status === 'missed' ? 'MISSED' : 'N/A'}
+                                </span>
+                              </td>
                             </tr>
-                          </thead>
-                          <tbody>
-                            {evasionMatrix.map((r) => (
-                              <tr key={r.id}>
-                                <td>
-                                  <div style={{ fontWeight: 600 }}>
-                                    <span className={`kind-chip kind-${r.kind}`}>{r.kind === 'flat' ? 'FLAT' : 'GRAPH'}</span>
-                                    {r.title}
-                                  </div>
-                                  <div className="row-note">{r.note}</div>
-                                </td>
-                                <td className="mono">{r.hits}</td>
-                                <td>
-                                  <span className={`status-pill status-${r.status}`}>
-                                    {r.status === 'caught' ? 'CAUGHT' : r.status === 'missed' ? 'MISSED' : 'N/A'}
-                                  </span>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                    {!tightened && evasionMatrix.some((r) => r.status === 'missed') && (
-                      <button className="btn btn-primary" style={{ justifyContent: 'center' }} onClick={handleTighten}>
-                        <ShieldCheck size={13} /> Tighten Cypher Rule
-                      </button>
+                          ))}
+                        </tbody>
+                      </table>
                     )}
                     {tightened && (
-                      <div className="card" style={{ fontSize: 11.5, lineHeight: 1.45 }}>
-                        <strong>Rules tightened.</strong> Velocity widened to 2h, threshold became a 24h anti-structuring sum, and pass-through became a <span className="mono">-[:SENT]-&gt;{'{2,5}'}</span> quantified path. Further mutations are scored against the patched rules.
+                      <div className="callout forest">
+                        <strong>Rules tightened.</strong> Velocity widened to 2h, threshold became a 24h anti-structuring sum, and
+                        pass-through became a <span className="mono">-[:SENT]-&gt;{'{2,5}'}</span> quantified path. Further mutations
+                        are scored against the patched rules.
                       </div>
                     )}
                   </>
                 )}
-              </>
+              </section>
             )}
 
             {sideTab === 'merge' && (
-              <>
-                <div className="section-label">Entity Resolution ("Same Person, 3 Spellings")</div>
-                <div className="card" style={{ fontSize: 12, lineHeight: 1.45 }}>
-                  Mule herders & offshore nominees split identities across spelling variants. Click <strong>Merge</strong> to write a reversible <span className="mono">[:SAME_AS]</span> edge + <span className="mono">(:Judgment)</span> audit node and watch disconnected islands snap together.
-                </div>
+              <section className="section">
+                <div className="section-label">Entity Resolution</div>
+                <p className="prose">
+                  Mule herders and offshore nominees split identities across spelling variants. <strong>Merge</strong> writes a
+                  reversible <span className="mono">[:SAME_AS]</span> edge and a <span className="mono">(:Judgment)</span> audit node,
+                  so disconnected islands snap together.
+                </p>
 
                 {candidates.length === 0 ? (
-                  <div className="card" style={{ fontSize: 12 }}>No fuzzy duplicates detected in current slice.</div>
+                  <p className="note">No fuzzy duplicates detected in current slice.</p>
                 ) : (
-                  candidates.map((c) => (
-                    <div key={c.id} className="candidate-row">
-                      <div style={{ fontSize: 12, fontWeight: 600 }}>
-                        {c.aName} <span style={{ color: '#C63D2F' }}>↔</span> {c.bName}
+                  <div>
+                    {candidates.map((c) => (
+                      <div key={c.id} className="candidate">
+                        <div className="candidate-names">
+                          {c.aName}
+                          <span className="join">=</span>
+                          {c.bName}
+                        </div>
+                        <div className="row-sub">
+                          {c.aId} · {c.bId}
+                        </div>
+                        <div className="note">{c.reason}</div>
+                        {c.merged && c.unlock && <UnlockBadge unlock={c.unlock} />}
+                        <div>
+                          <button className={`btn ${c.merged ? 'btn-quiet' : ''}`} onClick={() => handleToggleMerge(c)}>
+                            {c.merged ? 'Undo Merge' : 'Merge (:SAME_AS)'}
+                          </button>
+                        </div>
                       </div>
-                      <div className="mono" style={{ fontSize: 10.5, color: '#5C574D' }}>
-                        {c.aId} · {c.bId}
-                      </div>
-                      <div style={{ fontSize: 11, color: '#5C574D' }}>{c.reason}</div>
-                      {c.merged && c.unlock && <UnlockBadge unlock={c.unlock} />}
-                      <div>
-                        <button
-                          className={`btn ${c.merged ? '' : 'btn-primary'}`}
-                          onClick={() => handleToggleMerge(c)}
-                        >
-                          <GitMerge size={12} /> {c.merged ? 'Undo Merge' : 'Merge (:SAME_AS)'}
-                        </button>
-                      </div>
-                    </div>
-                  ))
+                    ))}
+                  </div>
                 )}
-              </>
+              </section>
             )}
 
             {sideTab === 'watchdog' && (
               <>
-                <div className="section-label">Proactive Daily Mule Watchdog</div>
-                <div className="card" style={{ fontSize: 12, lineHeight: 1.45 }}>
-                  Production transactions live in <strong>GB-scale Parquet lakes</strong>. Our nightly pipeline scans Parquet out-of-core with <strong>DuckDB</strong>, materializes a portable <strong>RelateDB `.rl`</strong> case cartridge, stamps <span className="mono">(:Judgment)</span> alerts, and outputs a Markdown digest ready for MHA/I4C, RBI, or Police escalation.
-                </div>
-
-                <div className="stat-grid">
-                  <div className="stat-box">
-                    <div className="stat-val">4.15M</div>
-                    <div className="stat-lbl">Parquet rows scanned</div>
+                <section className="section">
+                  <div className="section-label">Proactive Daily Watchdog</div>
+                  <p className="prose">
+                    Production transactions live in <strong>GB-scale Parquet lakes</strong>. The nightly pipeline scans Parquet
+                    out-of-core with <strong>DuckDB</strong>, writes a portable <strong>RelateDB .rl</strong> case file, stamps{' '}
+                    <span className="mono">(:Judgment)</span> alerts, and outputs a Markdown digest for MHA/I4C, RBI, or police
+                    escalation.
+                  </p>
+                  <div className="figures">
+                    <Figure value="4.15M" label="Parquet rows scanned" />
+                    <Figure value="444 ms" label="DuckDB scan time" />
+                    <Figure value="14" label="Proactive alerts" />
+                    <Figure value="728 KB" label="Portable .rl file" />
                   </div>
-                  <div className="stat-box">
-                    <div className="stat-val">444ms</div>
-                    <div className="stat-lbl">DuckDB scan time</div>
-                  </div>
-                  <div className="stat-box">
-                    <div className="stat-val">14</div>
-                    <div className="stat-lbl">Proactive alerts</div>
-                  </div>
-                  <div className="stat-box">
-                    <div className="stat-val">728 KB</div>
-                    <div className="stat-lbl">Portable .rl file</div>
-                  </div>
-                </div>
+                </section>
 
-                <div className="section-label" style={{ marginTop: 4 }}>Run Locally or via GitHub Actions Cron</div>
-                <pre
-                  className="mono"
-                  style={{
-                    background: '#1A1E1C',
-                    color: '#F2D28B',
-                    padding: 10,
-                    borderRadius: 7,
-                    fontSize: 10.5,
-                    overflowX: 'auto',
-                    margin: 0,
-                  }}
-                >{`# 1. Proactive daily scan (Parquet -> .rl + SAR digest)
-python3 scripts/daily_mule_scan.py \\
-  --parquet data/raw/ibm_hi_small_0.parquet
-
-# 2. Query the generated .rl file directly
-relate -d data/cases/mule_daily_case.rl \\
-  "MATCH (j:Judgment)-[:DECIDED]->(a) RETURN a.id, j.status"
-
-# 3. Expose the case to Claude/Cursor over MCP
-relate serve --database data/cases/mule_daily_case.rl --mcp 7475`}</pre>
+                <section className="section">
+                  <div className="section-label">Run Locally or via GitHub Actions</div>
+                  <pre className="code-block">
+                    <span className="c"># 01 Daily scan (Parquet to .rl + SAR digest)</span>
+                    {`\npython3 scripts/daily_mule_scan.py \\\n  --parquet data/raw/ibm_hi_small_0.parquet\n\n`}
+                    <span className="c"># 02 Query the generated .rl file</span>
+                    {`\nrelate -d data/cases/mule_daily_case.rl \\\n  "MATCH (j:Judgment)-[:DECIDED]->(a) RETURN a.id, j.status"\n\n`}
+                    <span className="c"># 03 Expose the case to Claude/Cursor over MCP</span>
+                    {`\nrelate serve --database data/cases/mule_daily_case.rl --mcp 7475`}
+                  </pre>
+                </section>
               </>
             )}
           </div>
@@ -994,22 +942,16 @@ relate serve --database data/cases/mule_daily_case.rl --mcp 7475`}</pre>
         {/* CENTER GRAPH CANVAS + CYPHER X-RAY */}
         <main className="center-col">
           <div className="canvas-toolbar">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span className="tag tag-red">{caseKind === 'mule' ? 'FINTECH MULES' : 'REAL ICIJ LEAKS'}</span>
-              <strong style={{ fontSize: 13 }}>
-                {loadingMsg || lastRun?.label || 'Interactive Detective Corkboard'}
-              </strong>
+            <div className="canvas-title">
+              <span className="canvas-kicker">{caseKind === 'mule' ? 'FINTECH MULES' : 'ICIJ OFFSHORE'}</span>
+              <span className="canvas-headline">{loadingMsg || lastRun?.label || 'Detective Corkboard'}</span>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              {lastRun && (
-                <span className="tag tag-green">
-                  Relate WASM: {lastRun.elapsedMs} ms · {lastRun.rows.length} rows
-                </span>
-              )}
-              <button className="btn" onClick={() => setXrayOpen((o) => !o)}>
-                <Code2 size={13} /> {xrayOpen ? 'Hide' : 'Show'} Cypher X-Ray
-              </button>
-            </div>
+            {lastRun && (
+              <span className="meta">
+                <span className="status-dot dot-forest" />
+                <strong>{lastRun.elapsedMs} ms</strong> · {lastRun.rows.length} rows
+              </span>
+            )}
           </div>
 
           <GraphCanvas
@@ -1020,27 +962,35 @@ relate serve --database data/cases/mule_daily_case.rl --mcp 7475`}</pre>
             showTimelapse={caseKind === 'mule'}
           />
 
-          {/* CYPHER X-RAY DRAWER */}
           <div className="xray-drawer">
-            <div className="xray-bar" onClick={() => setXrayOpen((o) => !o)}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                <Terminal size={13} color="#F2D28B" />
-                CYPHER 25 X-RAY — {lastRun?.label || 'Ready'} ({lastRun?.elapsedMs ?? 0} ms)
+            <div
+              className="xray-bar"
+              role="button"
+              tabIndex={0}
+              aria-expanded={xrayOpen}
+              onClick={() => setXrayOpen((o) => !o)}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setXrayOpen((o) => !o))}
+            >
+              <span className="xray-label">
+                <span className="xray-name">CYPHER X-RAY</span>
+                <span>·</span>
+                <span className="xray-run">{lastRun?.label || 'Ready'}</span>
+                <span>·</span>
+                <span>{lastRun?.elapsedMs ?? 0} ms</span>
               </span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span className="xray-actions">
                 {xrayOpen && (
                   <button
-                    className="btn btn-primary"
-                    style={{ padding: '3px 9px', fontSize: 11 }}
+                    className="xray-run-btn"
                     onClick={(e) => {
                       e.stopPropagation();
                       handleRunCustomCypher();
                     }}
                   >
-                    <Play size={11} /> Run Cypher
+                    Run Cypher
                   </button>
                 )}
-                <span>{xrayOpen ? '▼' : '▲'}</span>
+                <span className="xray-toggle">{xrayOpen ? 'Collapse' : 'Expand'}</span>
               </span>
             </div>
             {xrayOpen && (
@@ -1050,14 +1000,13 @@ relate serve --database data/cases/mule_daily_case.rl --mcp 7475`}</pre>
                   value={customCypher}
                   onChange={(e) => setCustomCypher(e.target.value)}
                   spellCheck={false}
+                  aria-label="Cypher query"
                 />
                 <div className="xray-results">
                   {lastRun?.error ? (
-                    <span style={{ color: '#F87171' }}>ERROR: {lastRun.error}</span>
+                    <span className="xray-error">ERROR: {lastRun.error}</span>
                   ) : (
-                    <pre style={{ margin: 0 }}>
-                      {JSON.stringify(lastRun?.rows.slice(0, 12) || [], null, 2)}
-                    </pre>
+                    <pre style={{ margin: 0 }}>{JSON.stringify(lastRun?.rows.slice(0, 12) || [], null, 2)}</pre>
                   )}
                 </div>
               </div>
@@ -1067,121 +1016,128 @@ relate serve --database data/cases/mule_daily_case.rl --mcp 7475`}</pre>
 
         {/* RIGHT INSPECTOR + FREEZE SIMULATOR */}
         <aside className="inspector">
-          <div className="section-label">Node Dossier & Freeze Simulator</div>
           {!selectedNode ? (
-            <div className="card" style={{ fontSize: 12, lineHeight: 1.5, color: '#5C574D' }}>
-              Click any <strong>Account, Device, Officer, or Shell Entity</strong> on the corkboard to inspect its dossier and simulate its <strong>Freeze Blast Radius</strong>.
-            </div>
+            <section className="section">
+              <div className="section-label">Dossier</div>
+              <p className="prose">
+                Select an <strong>Account, Device, Officer, or Shell Entity</strong> on the board to read its dossier and simulate
+                its <strong>freeze blast radius</strong>.
+              </p>
+            </section>
           ) : (
             <>
-              <div className="card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <span className="tag tag-blue">{selectedNode.type}</span>
-                  {selectedNode.groundTruth && <span className="tag tag-red">IBM GT: LAUNDERING</span>}
+              <section className="section">
+                <div className="dossier-type">
+                  <span className="section-label">{selectedNode.type}</span>
+                  {selectedNode.groundTruth && (
+                    <span className="meta t-crimson">
+                      <span className="status-dot sq dot-crimson" />
+                      IBM GT · LAUNDERING
+                    </span>
+                  )}
                 </div>
-                <div style={{ fontWeight: 700, fontSize: 15 }}>{selectedNode.label}</div>
-                <div className="mono" style={{ fontSize: 11, color: '#5C574D', marginTop: 2 }}>
-                  ID: {selectedNode.id}
-                </div>
-              </div>
+                <div className="dossier-name">{selectedNode.fullLabel ?? selectedNode.label}</div>
+                <div className="row-sub">{selectedNode.id}</div>
+              </section>
 
               {selectedRisk && (
-                <div className="card">
-                  <div className="section-label">Auto Risk Score & Analyst Feedback</div>
-                  <div className="risk-dossier-head">
-                    <span className={`risk-pill risk-pill-lg risk-${selectedRisk.tier.toLowerCase()}`}>{selectedRisk.score}</span>
-                    <span className={`risk-tier risk-tier-${selectedRisk.tier.toLowerCase()}`}>{selectedRisk.tier}</span>
+                <section className="section">
+                  <div className="section-label">Risk Score &amp; Analyst Feedback</div>
+                  <div className="dossier-score">
+                    <span className={`score ${TIER_TEXT[selectedRisk.tier]}`}>{selectedRisk.score}</span>
+                    <span className="of">/ 100</span>
+                    <span className="meta" style={{ marginLeft: 'auto' }}>
+                      <span className={`status-dot ${TIER_DOT[selectedRisk.tier]}`} />
+                      <strong>{selectedRisk.tier}</strong>
+                    </span>
                   </div>
                   {selectedRisk.reasons.length > 0 && (
-                    <div className="risk-chips" style={{ marginBottom: 10 }}>
+                    <ul className="reason-list">
                       {selectedRisk.reasons.map((why) => (
-                        <span key={why} className="reason-chip">{why}</span>
+                        <li key={why}>{why}</li>
                       ))}
-                    </div>
+                    </ul>
                   )}
-                  <div className="feedback-btns">
+                  <div className="stack">
                     <button
-                      className={`btn ${selectedRisk.feedback === 'CONFIRMED_MULE' ? '' : 'btn-primary'}`}
+                      className={`btn btn-block ${selectedRisk.feedback === 'CONFIRMED_MULE' ? '' : 'btn-primary'}`}
                       onClick={() =>
                         handleFeedback(selectedRisk.id, selectedRisk.feedback === 'CONFIRMED_MULE' ? null : 'CONFIRMED_MULE')
                       }
                     >
-                      <ShieldAlert size={13} />
-                      {selectedRisk.feedback === 'CONFIRMED_MULE' ? 'Undo Confirm Mule' : 'Confirm Mule (+Propagate Risk)'}
+                      {selectedRisk.feedback === 'CONFIRMED_MULE' ? 'Undo Confirm Mule' : 'Confirm Mule + Propagate Risk'}
                     </button>
                     <button
-                      className="btn btn-benign"
+                      className="btn btn-block btn-quiet"
                       onClick={() =>
                         handleFeedback(selectedRisk.id, selectedRisk.feedback === 'WHITELISTED_BENIGN' ? null : 'WHITELISTED_BENIGN')
                       }
                     >
-                      <ShieldCheck size={13} />
-                      {selectedRisk.feedback === 'WHITELISTED_BENIGN' ? 'Undo Whitelist' : 'Whitelist Benign (Payroll/Merchant)'}
+                      {selectedRisk.feedback === 'WHITELISTED_BENIGN' ? 'Undo Whitelist' : 'Whitelist as Benign (Payroll/Merchant)'}
                     </button>
                   </div>
-                  {feedbackNote && <div className="feedback-note">{feedbackNote}</div>}
-                </div>
+                  {feedbackNote && <div className="callout">{feedbackNote}</div>}
+                </section>
               )}
 
               {caseKind === 'mule' && selectedNode.type === 'Account' && freezeMetrics && (
-                <div className="card" style={{ background: frozenId === selectedNode.id ? '#E6EFF8' : undefined }}>
-                  <div className="section-label">Counterfactual Freeze Impact (1–3 Hops)</div>
-                  <div className="stat-grid" style={{ marginBottom: 10 }}>
-                    <div className="stat-box">
-                      <div className="stat-val">{freezeMetrics.downstreamAccounts}</div>
-                      <div className="stat-lbl">Downstream accounts cut off</div>
-                    </div>
-                    <div className="stat-box">
-                      <div className="stat-val">{freezeMetrics.directTransfersCut}</div>
-                      <div className="stat-lbl">Direct transfers cut</div>
-                    </div>
+                <section className={`section ${frozenId === selectedNode.id ? 'frozen-state' : ''}`}>
+                  <div className="section-label">
+                    Freeze Impact <span className="aside">1-3 hops</span>
                   </div>
-                  <div style={{ fontSize: 12, marginBottom: 10 }}>
-                    Volume halted at this account:{' '}
-                    <strong className="mono">${freezeMetrics.volumeHalted.toLocaleString()}</strong>
+                  <div className="figures">
+                    <Figure value={freezeMetrics.downstreamAccounts} label="Downstream accounts cut off" />
+                    <Figure value={freezeMetrics.directTransfersCut} label="Direct transfers cut" />
                   </div>
-                  <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center' }} onClick={handleToggleFreeze}>
-                    <Snowflake size={13} />
-                    {frozenId === selectedNode.id ? 'Unfreeze Account' : 'Simulate Freezing Account'}
+                  <div className="meta">
+                    Volume halted <strong>${freezeMetrics.volumeHalted.toLocaleString()}</strong>
+                  </div>
+                  <button className={`btn btn-block ${frozenId === selectedNode.id ? '' : 'btn-primary'}`} onClick={handleToggleFreeze}>
+                    {frozenId === selectedNode.id ? 'Unfreeze Account' : 'Simulate Freeze'}
                   </button>
-                </div>
+                </section>
               )}
             </>
           )}
 
           {caseKind === 'mule' && keystones.length > 0 && (
-            <>
-              <div className="section-label" style={{ marginTop: 4 }}>Top 5 Keystone Mules</div>
-              <div className="card" style={{ padding: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <section className="section">
+              <div className="section-label">Top 5 Keystone Mules</div>
+              <div className="list">
                 {keystones.map((k, i) => (
                   <button
                     key={k.id}
-                    className={`keystone-row ${selectedNode?.id === k.id ? 'active' : ''}`}
+                    className={`list-row ${selectedNode?.id === k.id ? 'active' : ''}`}
                     onClick={() => inspectAccount(k.id, k.holder, k.groundTruth)}
                   >
-                    <span className="keystone-rank">{i + 1}</span>
-                    <span style={{ flex: 1, minWidth: 0 }}>
-                      <span className="keystone-name">{k.holder}</span>
-                      <span className="mono keystone-meta">
+                    <span className="row-rank">{String(i + 1).padStart(2, '0')}</span>
+                    <span className="row-main">
+                      <span className="row-title">{k.holder}</span>
+                      <span className="row-sub">
                         {k.id} · {k.downstream} downstream · ${Math.round(k.volume).toLocaleString()}
                       </span>
                     </span>
-                    {frozenId === k.id && <Snowflake size={13} color="#3B82F6" />}
+                    {frozenId === k.id && <span className="meta t-slate">FROZEN</span>}
                   </button>
                 ))}
-                <div className="table-foot" style={{ padding: '2px 4px 0' }}>
-                  Flagged accounts ranked by bounded <span className="mono">-[:SENT]-&gt;{'{1,3}'}</span> downstream reach, then volume.
-                </div>
               </div>
-            </>
+              <p className="note">
+                Flagged accounts ranked by bounded <span className="mono">-[:SENT]-&gt;{'{1,3}'}</span> downstream reach, then volume.
+              </p>
+            </section>
           )}
 
-          <div className="section-label" style={{ marginTop: 4 }}>Case Overview</div>
-          <div className="card" style={{ fontSize: 11.5, lineHeight: 1.5 }}>
-            <div><strong>Case:</strong> {caseMeta?.title}</div>
-            <div><strong>Mode:</strong> RelateDB WASM (In-Memory) + Native `.rl` CLI</div>
-            <div><strong>Privacy:</strong> 0 API keys · 100% local browser execution</div>
-          </div>
+          <section className="section">
+            <div className="section-label">Overview</div>
+            <dl className="overview-list">
+              <dt>Case</dt>
+              <dd>{caseMeta?.title}</dd>
+              <dt>Mode</dt>
+              <dd>RelateDB WASM (in-memory) + native .rl CLI</dd>
+              <dt>Privacy</dt>
+              <dd>0 API keys · 100% local execution</dd>
+            </dl>
+          </section>
         </aside>
       </div>
 
@@ -1189,7 +1145,7 @@ relate serve --database data/cases/mule_daily_case.rl --mcp 7475`}</pre>
         <div className="guide-backdrop" onClick={closeGuide}>
           <div className="guide-card" role="dialog" aria-modal="true" aria-labelledby="guide-title" onClick={(e) => e.stopPropagation()}>
             <button className="guide-close" onClick={closeGuide} aria-label="Close guide">
-              <X size={16} />
+              CLOSE ×
             </button>
             <div className="guide-eyebrow">Quick Guide</div>
             <h2 id="guide-title" className="guide-title">Start Here in 4 Clicks</h2>
@@ -1198,32 +1154,70 @@ relate serve --database data/cases/mule_daily_case.rl --mcp 7475`}</pre>
             </p>
             <ol className="guide-steps">
               <li>
-                <strong>Pick a case</strong> at the top: <em>Case 1: Fintech Mule Watchdog (IBM AML)</em> or <em>Case 2: Real ICIJ Offshore Leaks</em>.
+                <span>
+                  <strong>Pick a case</strong> at the top: <em>01 Fintech Mules</em> or <em>02 ICIJ Offshore</em>.
+                </span>
               </li>
               <li>
-                <strong>Click a lens</strong> on the <em>Lenses</em> tab. The suspicious accounts turn red on the board. Press ▶ on the <em>Film Reel</em> to replay the money.
+                <span>
+                  <strong>Click a lens</strong> on the <em>Lenses</em> tab. The suspicious accounts turn crimson on the board. Press{' '}
+                  <em>Play</em> on the <em>Film Reel</em> to replay the money.
+                </span>
               </li>
               <li>
-                <strong>Click a red account</strong> on the board (or one of the <em>Top 5 Keystone Mules</em>), then <em>Simulate Freezing Account</em> to see how much money stops.
+                <span>
+                  <strong>Click a crimson account</strong> on the board (or one of the <em>Top 5 Keystone Mules</em>), then{' '}
+                  <em>Simulate Freeze</em> to see how much money stops.
+                </span>
               </li>
               <li>
-                <strong>Open Evasion Lab</strong> and click the 4 tricks. Flat bank rules turn <span className="guide-missed">MISSED</span> while graph checks stay <span className="guide-caught">CAUGHT</span>.
+                <span>
+                  <strong>Open Evasion</strong> and click the 4 tricks. Flat bank rules turn <span className="guide-missed">MISSED</span>{' '}
+                  while graph checks stay <span className="guide-caught">CAUGHT</span>.
+                </span>
               </li>
             </ol>
             <div className="guide-more">
-              Then try <em>Merger</em> on Case 2, and save your work with <em>Export SAR (.md)</em> or <em>Seal Case Card (.svg)</em>. The <em>Cypher X-Ray</em> drawer below the board shows the exact query behind every view.
+              Then try <em>Merger</em> on Case 02, and save your work with <em>Export SAR</em> or <em>Seal Card</em>. The{' '}
+              <em>Cypher X-Ray</em> bar below the board shows the exact query behind every view.
             </div>
             <div className="guide-actions">
-              <a className="btn" href="./how-it-works.html" target="_blank" rel="noopener">
-                <ExternalLink size={13} /> Playable 2-min explainer
+              <a className="btn btn-quiet" href="./how-it-works.html" target="_blank" rel="noopener">
+                Playable 2-min explainer
               </a>
               <button className="btn btn-primary" onClick={closeGuide}>
-                Got it, start investigating
+                Start investigating
               </button>
             </div>
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+const TIER_DOT: Record<AccountRiskRow['tier'], string> = {
+  HIGH: 'dot-crimson',
+  MEDIUM: 'dot-brass',
+  LOW: 'dot-slate',
+  BENIGN: 'dot-forest',
+};
+
+const TIER_TEXT: Record<AccountRiskRow['tier'], string> = {
+  HIGH: 't-crimson',
+  MEDIUM: 't-brass',
+  LOW: 't-slate',
+  BENIGN: 't-forest',
+};
+
+const STATUS_DOT: Record<EvasionResult['status'], string> = { caught: 'dot-forest', missed: 'dot-crimson', na: 'dot-muted' };
+const STATUS_TEXT: Record<EvasionResult['status'], string> = { caught: 't-forest', missed: 't-crimson', na: '' };
+
+function Figure({ value, label }: { value: React.ReactNode; label: string }) {
+  return (
+    <div className="figure">
+      <div className="figure-val">{value}</div>
+      <div className="figure-lbl">{label}</div>
     </div>
   );
 }
@@ -1237,7 +1231,7 @@ function fmtPct(v: number | null): string {
 function UnlockBadge({ unlock }: { unlock: MergeUnlock }) {
   const gained = unlock.reachAAfter - unlock.reachABefore + (unlock.reachBAfter - unlock.reachBBefore);
   return (
-    <div className={`unlock-badge ${gained > 0 ? '' : 'unlock-none'}`}>
+    <div className={`unlock ${gained > 0 ? '' : 'unlock-none'}`}>
       <strong>{gained > 0 ? `+${gained} newly bridged nodes` : 'No new reach: already linked within 3 hops'}</strong>
       <span className="mono">
         3-hop reach A {unlock.reachABefore}→{unlock.reachAAfter} · B {unlock.reachBBefore}→{unlock.reachBAfter}
