@@ -3,8 +3,10 @@ import {
   Activity,
   AlertTriangle,
   Clock,
+  BookOpen,
   Code2,
   Download,
+  ExternalLink,
   GitMerge,
   Layers,
   Play,
@@ -15,6 +17,7 @@ import {
   Snowflake,
   Terminal,
   Upload,
+  X,
 } from 'lucide-react';
 import { generateSampleCsv, parseTransactionCsv } from './csvImport';
 import { buildEvidenceCardSvg } from './evidenceCard';
@@ -83,6 +86,19 @@ export function App() {
   const [xrayOpen, setXrayOpen] = useState<boolean>(true);
   const [customCypher, setCustomCypher] = useState<string>('');
   const [lastRun, setLastRun] = useState<QueryRun | null>(null);
+  const [guideOpen, setGuideOpen] = useState<boolean>(() => !localStorage.getItem('redstring-guide-seen'));
+
+  function closeGuide() {
+    localStorage.setItem('redstring-guide-seen', '1');
+    setGuideOpen(false);
+  }
+
+  useEffect(() => {
+    if (!guideOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && closeGuide();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [guideOpen]);
 
   async function bootCase(kind: CaseKind, csv?: { name: string; rows: TxRow[] }) {
     setLoadingMsg(
@@ -519,6 +535,12 @@ export function App() {
           <span className="pill-badge">
             {loadStats ? `${loadStats.nodes} nodes · ${loadStats.edges} edges · ${loadStats.loadMs}ms` : 'Booting…'}
           </span>
+          <button className="btn btn-dark" onClick={() => (guideOpen ? closeGuide() : setGuideOpen(true))}>
+            <BookOpen size={13} /> Quick Guide
+          </button>
+          <a className="btn btn-dark" href="./how-it-works.html" target="_blank" rel="noopener">
+            <ExternalLink size={13} /> How It Works
+          </a>
           <button className="btn btn-dark" onClick={handleExportSar}>
             <Download size={13} /> Export SAR (.md)
           </button>
@@ -851,7 +873,7 @@ export function App() {
                     <div className="stat-lbl">Parquet rows scanned</div>
                   </div>
                   <div className="stat-box">
-                    <div className="stat-val">299ms</div>
+                    <div className="stat-val">444ms</div>
                     <div className="stat-lbl">DuckDB scan time</div>
                   </div>
                   <div className="stat-box">
@@ -859,7 +881,7 @@ export function App() {
                     <div className="stat-lbl">Proactive alerts</div>
                   </div>
                   <div className="stat-box">
-                    <div className="stat-val">828 KB</div>
+                    <div className="stat-val">728 KB</div>
                     <div className="stat-lbl">Portable .rl file</div>
                   </div>
                 </div>
@@ -1046,6 +1068,46 @@ relate serve --database data/cases/mule_daily_case.rl --mcp 7475`}</pre>
           </div>
         </aside>
       </div>
+
+      {guideOpen && (
+        <div className="guide-backdrop" onClick={closeGuide}>
+          <div className="guide-card" role="dialog" aria-modal="true" aria-labelledby="guide-title" onClick={(e) => e.stopPropagation()}>
+            <button className="guide-close" onClick={closeGuide} aria-label="Close guide">
+              <X size={16} />
+            </button>
+            <div className="guide-eyebrow">Quick Guide</div>
+            <h2 id="guide-title" className="guide-title">Start Here in 4 Clicks</h2>
+            <p className="guide-lede">
+              RedString finds money-mule rings by following the links between accounts. Everything runs in this browser tab.
+            </p>
+            <ol className="guide-steps">
+              <li>
+                <strong>Pick a case</strong> at the top: <em>Case 1: Fintech Mule Watchdog (IBM AML)</em> or <em>Case 2: Real ICIJ Offshore Leaks</em>.
+              </li>
+              <li>
+                <strong>Click a lens</strong> on the <em>Lenses</em> tab. The suspicious accounts turn red on the board. Press ▶ on the <em>Film Reel</em> to replay the money.
+              </li>
+              <li>
+                <strong>Click a red account</strong> on the board (or one of the <em>Top 5 Keystone Mules</em>), then <em>Simulate Freezing Account</em> to see how much money stops.
+              </li>
+              <li>
+                <strong>Open Evasion Lab</strong> and click the 4 tricks. Flat bank rules turn <span className="guide-missed">MISSED</span> while graph checks stay <span className="guide-caught">CAUGHT</span>.
+              </li>
+            </ol>
+            <div className="guide-more">
+              Then try <em>Merger</em> on Case 2, and save your work with <em>Export SAR (.md)</em> or <em>Seal Case Card (.svg)</em>. The <em>Cypher X-Ray</em> drawer below the board shows the exact query behind every view.
+            </div>
+            <div className="guide-actions">
+              <a className="btn" href="./how-it-works.html" target="_blank" rel="noopener">
+                <ExternalLink size={13} /> Playable 2-min explainer
+              </a>
+              <button className="btn btn-primary" onClick={closeGuide}>
+                Got it, start investigating
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
