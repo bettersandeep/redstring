@@ -5,6 +5,7 @@ Checks:
   1. data/cases/mule_daily_case.rl: the 4 mule detectors + (:Judgment)-[:DECIDED]->(:Account) audit query.
   2. data/cases/icij_offshore_case.rl: real ICIJ intermediary and officer queries.
   3. data/cases/sar-vault: opens as a Relate Markdown Vault and returns the same Judgment->Account links.
+  4. data/cases/blind_scan_case.rl: scored :Account nodes (risk_score/risk_tier) and PREDICTED_HIGH_RISK Judgments.
 Exit 0 on full pass, 1 on any failure.
 """
 
@@ -20,6 +21,13 @@ ROOT = Path(__file__).resolve().parent.parent
 MULE_RL = ROOT / "data/cases/mule_daily_case.rl"
 ICIJ_RL = ROOT / "data/cases/icij_offshore_case.rl"
 VAULT = ROOT / "data/cases/sar-vault"
+BLIND_RL = ROOT / "data/cases/blind_scan_case.rl"
+BLIND_QUERIES = {
+    "blind_scored_accounts": "MATCH (a:Account) WHERE a.risk_score IS NOT NULL AND a.risk_tier IS NOT NULL "
+                             "RETURN a.id AS id, a.risk_score AS score ORDER BY score DESC LIMIT 10",
+    "blind_predicted_high_risk": "MATCH (j:Judgment {actor: 'blind-risk-scorer', status: 'PREDICTED_HIGH_RISK'})"
+                                 "-[:DECIDED]->(a:Account {risk_tier: 'HIGH'}) RETURN j.id AS judgment, a.id AS account",
+}
 VAULT_FLAGS = ["--snapshot-format", "markdown", "--markdown-body-properties", "text"]
 
 JUDGMENT_Q = "MATCH (j:Judgment)-[:DECIDED]->(a:Account) RETURN j.name AS judgment, a.name AS account ORDER BY judgment"
@@ -78,19 +86,19 @@ def main():
         print(f"FAIL relate CLI not found at {RELATE_BIN}")
         return 1
 
-    print(f"[1/3] {MULE_RL.relative_to(ROOT)}")
+    print(f"[1/4] {MULE_RL.relative_to(ROOT)}")
     mule_links = []
     if require_file(MULE_RL):
         for name, q in DETECTORS.items():
             check(name, MULE_RL, q, ["--read-only"])
         mule_links = check("judgment_audit_trail", MULE_RL, MULE_JUDGMENT_Q, ["--read-only"])
 
-    print(f"[2/3] {ICIJ_RL.relative_to(ROOT)}")
+    print(f"[2/4] {ICIJ_RL.relative_to(ROOT)}")
     if require_file(ICIJ_RL):
         for name, q in ICIJ_QUERIES.items():
             check(name, ICIJ_RL, q, ["--read-only"])
 
-    print(f"[3/3] {VAULT.relative_to(ROOT)} (Relate Markdown Vault)")
+    print(f"[3/4] {VAULT.relative_to(ROOT)} (Relate Markdown Vault)")
     if require_file(VAULT):
         vault_links = check("vault_judgment_decided_account", VAULT, JUDGMENT_Q, VAULT_FLAGS)
         if [tuple(r.values()) for r in vault_links] != [tuple(r.values()) for r in mule_links]:
@@ -98,6 +106,11 @@ def main():
             print(f"  FAIL vault_matches_rl: vault has {len(vault_links)} links, .rl has {len(mule_links)}")
         else:
             print(f"  PASS vault_matches_rl: {len(vault_links)} Judgment->Account links identical to .rl")
+
+    print(f"[4/4] {BLIND_RL.relative_to(ROOT)} (blind risk scan)")
+    if require_file(BLIND_RL):
+        for name, q in BLIND_QUERIES.items():
+            check(name, BLIND_RL, q, ["--read-only"])
 
     if failures:
         print(f"\nFAILED {len(failures)} check(s): {', '.join(failures)}")

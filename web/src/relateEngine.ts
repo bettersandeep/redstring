@@ -104,6 +104,56 @@ export interface Keystone {
   groundTruth: boolean;
 }
 
+export type RiskTier = 'HIGH' | 'MEDIUM' | 'LOW' | 'BENIGN';
+export type FeedbackStatus = 'CONFIRMED_MULE' | 'WHITELISTED_BENIGN';
+
+export interface AccountRiskRow {
+  id: string;
+  holder: string;
+  score: number;
+  tier: RiskTier;
+  reasons: string[];
+  feedback: FeedbackStatus | null;
+  groundTruth: boolean;
+}
+
+/** Label-free per-account signals. `gt` is returned for display only, never read by the scorer. */
+const RISK_SIGNALS_CYPHER = `MATCH (a:Account)
+OPTIONAL MATCH (a)<-[i:SENT]-(src:Account)
+WITH a, coalesce(sum(i.amount), 0) AS total_in, count(DISTINCT src) AS senders
+OPTIONAL MATCH (a)-[o:SENT]->(dst:Account)
+WITH a, total_in, senders, coalesce(sum(o.amount), 0) AS total_out, count(DISTINCT dst) AS receivers
+OPTIONAL MATCH (j:Judgment {actor: 'analyst-feedback'})-[:DECIDED]->(a)
+OPTIONAL MATCH (a)-[:SENT]-(n:Account) WHERE n.id <> a.id
+RETURN a.id AS id, coalesce(a.holder_name, a.id) AS holder, a.is_laundering_gt = true AS gt,
+  total_in > 0 AND total_out >= total_in * 0.75 AND total_out <= total_in * 1.05 AS passthrough,
+  EXISTS { MATCH (s:Account)-[t1:SENT]->(a)-[t2:SENT]->(d:Account)
+           WHERE s.id <> d.id AND t2.ts >= t1.ts AND (t2.ts - t1.ts) <= 3600 } AS relay,
+  senders >= 3 OR receivers >= 3 AS burst,
+  EXISTS { MATCH (a)-[:SENT]->(b:Account)-[:SENT]->(a) WHERE b.id <> a.id }
+    OR EXISTS { MATCH (a)-[:SENT]->(b:Account)-[:SENT]->(c:Account)-[:SENT]->(a)
+                WHERE b.id <> a.id AND c.id <> a.id AND b.id <> c.id }
+    OR EXISTS { MATCH (a)-[:SENT]->(b:Account)-[:SENT]->(c:Account)-[:SENT]->(d:Account)-[:SENT]->(a)
+                WHERE b.id <> a.id AND c.id <> a.id AND d.id <> a.id
+                  AND b.id <> c.id AND c.id <> d.id AND b.id <> d.id } AS circular,
+  EXISTS { MATCH (a)-[:USED_DEVICE|LOGGED_IN_FROM]->()<-[:USED_DEVICE|LOGGED_IN_FROM]-(o:Account)
+           WHERE o.id <> a.id } AS shared_infra,
+  head(collect(DISTINCT j.status)) AS feedback,
+  collect(DISTINCT n.id) AS neighbors`;
+
+const RISK_WEIGHTS: Array<[signal: string, points: number, reason: string]> = [
+  ['passthrough', 30, 'Pass-through ratio'],
+  ['relay', 25, 'Fast relay <60m'],
+  ['burst', 20, 'Fan-in/out burst'],
+  ['circular', 25, 'Circular flow'],
+  ['shared_infra', 20, 'Shared infra'],
+];
+
+const PROPAGATION_REASON = '2-hop risk propagation';
+
+const tierFor = (score: number): RiskTier =>
+  score >= 60 ? 'HIGH' : score >= 35 ? 'MEDIUM' : score > 0 ? 'LOW' : 'BENIGN';
+
 export interface TxRow {
   from_id: string;
   to_id: string;
@@ -470,6 +520,7 @@ RETURN downstream_accounts, count(t) AS direct_transfers_cut,
     const run = this.run(
       'Top 5 Keystone Mules',
       `MATCH (:Judgment {status: 'FLAGGED_FOR_TRIAGE'})-[:DECIDED]->(a:Account)
+WHERE NOT EXISTS { MATCH (:Judgment {status: 'WHITELISTED_BENIGN'})-[:DECIDED]->(a) }
 WITH DISTINCT a
 OPTIONAL MATCH (a)-[:SENT]->{1,3}(d:Account)
 WITH a, count(DISTINCT d) AS downstream
@@ -489,6 +540,70 @@ ORDER BY downstream DESC, volume DESC LIMIT 5`,
         groundTruth: r.gt === true,
       })),
     };
+  }
+
+  /**
+   * Label-free 0-100 mule risk: structural Cypher signals, analyst (:Judgment) overrides,
+   * then one round of neighbor propagation. Writes a.risk_score / a.risk_tier back to RelateDB.
+   */
+  computeAutoRiskScores(): { rows: AccountRiskRow[]; run: QueryRun; elapsedMs: number } {
+    const t0 = performance.now();
+    const run = this.run('Auto Risk Scorer (0-100, Unlabeled)', RISK_SIGNALS_CYPHER);
+    if (run.error) throw new Error(run.error);
+
+    const neighbors = new Map<string, string[]>();
+    const rows: AccountRiskRow[] = run.rows.map((r) => {
+      const id = String(r.id);
+      neighbors.set(id, ((r.neighbors as unknown[] | null) ?? []).map(String));
+      const feedback =
+        r.feedback === 'CONFIRMED_MULE' || r.feedback === 'WHITELISTED_BENIGN' ? r.feedback : null;
+      const reasons = RISK_WEIGHTS.filter(([sig]) => r[sig] === true).map(([, , why]) => why);
+      const raw = RISK_WEIGHTS.reduce((s, [sig, pts]) => s + (r[sig] === true ? pts : 0), 0);
+      const score = feedback === 'CONFIRMED_MULE' ? 100 : feedback === 'WHITELISTED_BENIGN' ? 0 : Math.min(100, raw);
+      if (feedback === 'CONFIRMED_MULE') reasons.unshift('Analyst confirmed mule');
+      if (feedback === 'WHITELISTED_BENIGN') reasons.splice(0, reasons.length, 'Analyst whitelisted');
+      return { id, holder: String(r.holder ?? id), score, tier: tierFor(score), reasons, feedback, groundTruth: r.gt === true };
+    });
+
+    // Hot set is frozen before propagation so the boost spreads exactly one hop.
+    const hot = new Set(rows.filter((r) => r.feedback === 'CONFIRMED_MULE' || r.score >= 60).map((r) => r.id));
+    for (const r of rows) {
+      if (r.feedback !== null) continue;
+      if (!(neighbors.get(r.id) ?? []).some((n) => hot.has(n))) continue;
+      r.score = Math.min(100, r.score + 15);
+      r.tier = tierFor(r.score);
+      r.reasons.push(PROPAGATION_REASON);
+    }
+
+    for (let i = 0; i < rows.length; i += 500) {
+      this.mustExecute(
+        `UNWIND $rows AS r
+         MATCH (a:Account {id: r.id})
+         SET a.risk_score = r.score, a.risk_tier = r.tier`,
+        { rows: rows.slice(i, i + 500).map(({ id, score, tier }) => ({ id, score, tier })) },
+      );
+    }
+
+    rows.sort((x, y) => y.score - x.score || x.id.localeCompare(y.id));
+    this.lastRun = run;
+    return { rows, run, elapsedMs: Number((performance.now() - t0).toFixed(1)) };
+  }
+
+  /** Replace the analyst-feedback (:Judgment) on an account; `null` clears it. */
+  setAccountFeedback(accountId: string, status: FeedbackStatus | null): QueryRun {
+    const run = this.run(
+      status ? `Analyst Feedback: ${status}` : 'Analyst Feedback: Clear',
+      `MATCH (a:Account {id: $aid})
+OPTIONAL MATCH (old:Judgment {actor: 'analyst-feedback'})-[:DECIDED]->(a)
+DETACH DELETE old
+WITH DISTINCT a
+UNWIND CASE WHEN $status IS NULL THEN [] ELSE [$status] END AS s
+CREATE (:Judgment {id: 'FB-' + a.id, actor: 'analyst-feedback', status: s})-[:DECIDED]->(a)
+RETURN a.id AS account_id, s AS status`,
+      { aid: accountId, status },
+    );
+    if (run.error) throw new Error(run.error);
+    return run;
   }
 }
 
@@ -608,7 +723,17 @@ RETURN paths + shared_infra AS hits`,
   },
 ];
 
+export const AUTO_RISK_LENS_ID = 'auto_risk';
+
 export const MULE_LENSES = [
+  {
+    id: AUTO_RISK_LENS_ID,
+    title: 'Auto Risk Scorer (0–100, Unlabeled)',
+    desc: 'Zero ground-truth labels: pass-through, fast relay, fan-in/out, loops and shared infra, plus analyst feedback and neighbor propagation.',
+    cypher: `MATCH (a:Account) WHERE a.risk_score > 0
+RETURN a.id AS account_id, a.holder_name AS holder, a.risk_score AS risk_score, a.risk_tier AS risk_tier
+ORDER BY a.risk_score DESC, a.id LIMIT 10`,
+  },
   {
     id: 'passthrough',
     title: 'Rapid Pass-Through Chains',
