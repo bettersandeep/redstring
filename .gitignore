@@ -1,0 +1,20 @@
+# Raw downloaded datasets (reproducible via scripts/)
+data/raw/
+*.zip
+*.parquet
+
+# Build & dependencies
+node_modules/
+web/node_modules/
+web/dist/
+.DS_Store
+*.log
+*.auth-token
+__pycache__/
+.venv/
+
+# Relate runtime lock/manifest files & TS buildinfo
+.relate/
+.relate.lock
+.relate.writer
+*.tsbuildinfo
