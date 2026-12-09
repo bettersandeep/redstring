@@ -1,0 +1,786 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How RedString Works - a 2-minute playable guide</title>
+<style>
+  :root {
+    --parch: #F6F1E7; --card: #FFFDF8; --panel: #EFE8D8; --line: #D9CEB8; --line2: #B9AA8F;
+    --ink: #1C201E; --muted: #5C574D; --red: #C63D2F; --red-soft: #FBE9E7;
+    --brass: #B87D22; --brass-soft: #FBF2DE; --green: #237054; --green-soft: #E3F3EC;
+    --blue: #3B82F6; --gray: #9CA3AF; --acct: #33557A;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 64px; }
+  body {
+    margin: 0; color: var(--ink); font-family: var(--sans); line-height: 1.55;
+    background: var(--parch);
+    background-image: radial-gradient(rgba(184,125,34,.07) 1px, transparent 1px);
+    background-size: 18px 18px;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--red); }
+  .mono { font-family: var(--mono); }
+
+  /* top nav */
+  .nav {
+    position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 14px;
+    padding: 10px 22px; background: var(--ink); color: var(--parch); border-bottom: 2px solid var(--red);
+  }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; white-space: nowrap; }
+  .brand-mark {
+    width: 30px; height: 30px; border-radius: 7px; background: var(--red); color: #fff;
+    display: grid; place-items: center; font-family: var(--serif); font-size: 15px;
+  }
+  .nav-links { display: flex; gap: 4px; flex-wrap: wrap; margin-left: auto; }
+  .nav-links a {
+    color: #E9E1CF; text-decoration: none; font-size: 12.5px; font-weight: 600;
+    padding: 5px 10px; border-radius: 6px;
+  }
+  .nav-links a:hover, .nav-links a.on { background: var(--parch); color: var(--ink); }
+  .nav-links a .n { color: var(--brass); margin-right: 4px; }
+  .nav-links a.done .n::after { content: " \2713"; color: var(--green); }
+
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 0 22px 60px; }
+
+  /* hero */
+  .hero { padding: 46px 0 18px; text-align: center; }
+  .eyebrow { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--brass); font-weight: 700; }
+  h1 { font-family: var(--serif); font-weight: 600; font-size: 42px; line-height: 1.12; margin: 10px 0 12px; }
+  h1 em { color: var(--red); font-style: italic; }
+  .lede { max-width: 680px; margin: 0 auto; font-size: 17px; color: var(--muted); }
+  .hero-facts { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
+  .fact { background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: 13px; }
+  .fact b { color: var(--red); }
+
+  /* stage cards */
+  .stage {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    margin-top: 28px; padding: 26px 28px 24px; box-shadow: 0 2px 0 rgba(28,32,30,.04), 0 12px 30px -18px rgba(28,32,30,.25);
+    position: relative;
+  }
+  .stage::before {
+    content: ""; position: absolute; left: -1px; top: 26px; width: 4px; height: 38px; background: var(--red); border-radius: 0 3px 3px 0;
+  }
+  .stage-num { font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--brass); }
+  h2 { font-family: var(--serif); font-weight: 600; font-size: 28px; line-height: 1.2; margin: 4px 0 8px; }
+  .stage p.intro { margin: 0 0 16px; color: var(--muted); max-width: 760px; }
+  .why {
+    margin-top: 16px; padding: 12px 14px; background: var(--brass-soft); border: 1px solid #EAD7AE; border-radius: 9px; font-size: 14px;
+  }
+  .why b { color: var(--brass); }
+
+  /* buttons */
+  .btn {
+    font: 600 13.5px var(--sans); border: 1px solid var(--line2); background: var(--card); color: var(--ink);
+    padding: 9px 15px; border-radius: 8px; cursor: pointer; transition: all .15s ease; display: inline-flex; align-items: center; gap: 7px;
+  }
+  .btn:hover:not(:disabled) { background: var(--panel); border-color: var(--ink); }
+  .btn:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
+  .btn.primary:hover:not(:disabled) { background: #A93024; border-color: #A93024; }
+  .btn.ghost { background: transparent; }
+  .btn .chk { color: var(--green); font-weight: 800; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+  .board {
+    background: var(--parch); border: 1px solid var(--line); border-radius: 10px; margin-top: 14px; overflow: hidden;
+  }
+  svg { display: block; width: 100%; height: auto; }
+  svg text { font-family: var(--sans); }
+
+  /* ===== Stage 1 ===== */
+  .funnel { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; padding: 18px; }
+  .step {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; text-align: center;
+    opacity: .35; transform: translateY(6px); transition: all .5s ease; position: relative;
+  }
+  .step.on { opacity: 1; transform: none; border-color: var(--line2); }
+  .step.on.final { border-color: var(--red); box-shadow: 0 0 0 3px var(--red-soft); }
+  .step .big { font-family: var(--serif); font-size: 26px; font-weight: 600; line-height: 1.1; }
+  .step .lbl { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .step .tool { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--brass); margin-bottom: 6px; }
+  .bars { padding: 0 18px 6px; }
+  .bar-track { height: 16px; background: var(--panel); border-radius: 8px; overflow: hidden; }
+  .bar-fill { height: 100%; width: 100%; background: linear-gradient(90deg, var(--acct), var(--brass)); border-radius: 8px; transition: width 1s cubic-bezier(.6,.05,.3,1), background .6s; }
+  .bar-caption { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 5px; }
+  .outputs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 8px 18px 18px; }
+  .file {
+    display: flex; gap: 10px; align-items: center; background: var(--card); border: 1px dashed var(--line2); border-radius: 10px; padding: 10px 12px;
+    opacity: .35; transform: scale(.98); transition: all .45s ease;
+  }
+  .file.on { opacity: 1; transform: none; border-style: solid; }
+  .file .ico { width: 34px; height: 40px; border-radius: 4px; display: grid; place-items: center; color: #fff; font: 700 10px var(--mono); flex: none; }
+  .file .name { font: 600 12.5px var(--mono); }
+  .file .sub { font-size: 12px; color: var(--muted); }
+  .log { font: 12px/1.5 var(--mono); background: var(--ink); color: #F2D28B; padding: 10px 14px; min-height: 42px; white-space: pre-wrap; }
+
+  /* ===== Stage 2 ===== */
+  .lab { display: grid; grid-template-columns: 1fr 300px; gap: 0; }
+  .score { border-left: 1px solid var(--line); background: var(--card); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .score h4 { margin: 0; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .rule { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; padding: 7px 9px; border-radius: 8px; background: var(--parch); border: 1px solid var(--line); transition: all .3s; }
+  .rule small { display: block; color: var(--muted); font-size: 11.5px; }
+  .pill { font: 700 10.5px var(--mono); padding: 3px 8px; border-radius: 999px; border: 1px solid; white-space: nowrap; transition: all .3s; }
+  .pill.caught { color: var(--green); background: var(--green-soft); border-color: #9CCDB7; }
+  .pill.missed { color: #fff; background: var(--red); border-color: var(--red); }
+  .rule.bad { background: var(--red-soft); border-color: #EDB4AC; }
+  .verdict { font-weight: 700; font-size: 14px; padding: 9px 11px; border-radius: 9px; text-align: center; transition: all .3s; }
+  .verdict.ok { background: var(--green-soft); color: var(--green); border: 1px solid #9CCDB7; }
+  .verdict.warn { background: var(--brass-soft); color: var(--brass); border: 1px solid #EAD7AE; }
+  .verdict.bad { background: var(--red); color: #fff; border: 1px solid var(--red); }
+  .hide { opacity: 0; pointer-events: none; }
+  .fade { transition: opacity .45s ease; }
+  .glow { stroke: #2FA36F; stroke-width: 9; fill: none; opacity: .28; stroke-linecap: round; stroke-linejoin: round; }
+  .glow-dash { stroke: var(--green); stroke-width: 3; fill: none; stroke-dasharray: 10 8; animation: march 1s linear infinite; stroke-linecap: round; stroke-linejoin: round; }
+  @keyframes march { to { stroke-dashoffset: -18; } }
+
+  /* ===== Stage 3 ===== */
+  .island-node { transition: fill .4s, stroke .4s, r .4s; }
+  .lit { fill: var(--green) !important; stroke: #fff; animation: pop .6s ease both; }
+  @keyframes pop { 0% { transform: scale(1); } 50% { transform: scale(1.35); } 100% { transform: scale(1); } }
+  .lit, .pulse { transform-box: fill-box; transform-origin: center; }
+  .string { stroke: var(--red); stroke-width: 3.5; fill: none; stroke-dasharray: 400; stroke-dashoffset: 400; transition: stroke-dashoffset .9s cubic-bezier(.6,.05,.3,1); }
+  .string.taut { stroke-dashoffset: 0; }
+  .badge { display: inline-block; font: 700 13px var(--mono); padding: 6px 12px; border-radius: 999px; transition: all .3s; }
+  .badge.off { background: var(--panel); color: var(--muted); }
+  .badge.on { background: var(--green); color: #fff; }
+
+  /* ===== Stage 4 ===== */
+  .clickable { cursor: pointer; }
+  .clickable:hover circle { stroke: var(--ink); stroke-width: 3; }
+  .meter { padding: 14px 18px; display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; align-items: center; background: var(--card); border-top: 1px solid var(--line); }
+  .meter-track { height: 18px; background: var(--panel); border-radius: 9px; overflow: hidden; }
+  .meter-fill { height: 100%; width: 0; background: var(--blue); border-radius: 9px; transition: width .8s cubic-bezier(.6,.05,.3,1); }
+  .meter-val { font: 700 22px var(--serif); min-width: 64px; text-align: right; }
+  .meter-note { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
+  .e { transition: stroke .4s, opacity .4s; }
+  .e.cut { stroke: var(--gray) !important; stroke-dasharray: 6 5; opacity: .75; }
+
+  /* ===== Stage 5 ===== */
+  .mock { display: grid; grid-template-rows: 46px 1fr; height: 470px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line2); font-size: 11.5px; }
+  .m-top { background: var(--ink); color: var(--parch); display: flex; align-items: center; gap: 10px; padding: 0 14px 0 10px; border-bottom: 2px solid var(--red); }
+  .m-body { display: grid; grid-template-columns: 30% 1fr 24%; min-height: 0; }
+  .m-side { background: var(--card); border-right: 1px solid var(--line); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .m-center { display: grid; grid-template-rows: auto 1fr auto; min-width: 0; }
+  .m-insp { background: var(--card); border-left: 1px solid var(--line); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .m-chip { border-radius: 6px; padding: 3px 6px; font-size: 10px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.2); white-space: nowrap; font-weight: 600; }
+  .m-chip.lt { background: var(--parch); color: var(--ink); }
+  .m-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+  .m-tab { text-align: center; padding: 5px 2px; border-radius: 6px; background: var(--panel); font-weight: 600; font-size: 10.5px; }
+  .m-tab.on { background: var(--ink); color: var(--parch); }
+  .m-box { background: var(--parch); border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
+  .m-reel { background: var(--panel); border-bottom: 1px solid var(--line); padding: 5px 8px; font-weight: 600; }
+  .m-canvas { position: relative; background: var(--parch); }
+  .m-xray { background: var(--ink); color: #F2D28B; padding: 6px 8px; font-family: var(--mono); font-size: 10.5px; }
+  .hot {
+    position: relative; cursor: pointer; outline: 2px dashed transparent; outline-offset: 2px; border-radius: 6px; transition: outline-color .15s;
+  }
+  .hot:hover, .hot.sel { outline-color: var(--brass); }
+  .hot .tagn {
+    position: absolute; top: -8px; right: -8px; width: 19px; height: 19px; border-radius: 50%; background: var(--brass); color: #fff;
+    font: 700 11px/19px var(--sans); text-align: center; box-shadow: 0 0 0 2px var(--card); z-index: 2;
+  }
+  .hot.sel .tagn { background: var(--red); }
+  .explain { margin-top: 12px; background: var(--ink); color: var(--parch); border-radius: 10px; padding: 14px 16px; min-height: 92px; }
+  .explain h5 { margin: 0 0 4px; font-family: var(--serif); font-size: 19px; font-weight: 600; color: #F2D28B; }
+  .explain p { margin: 0; font-size: 14px; color: #E9E1CF; }
+  .steps60 { counter-reset: s; list-style: none; padding: 0; margin: 16px 0 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 14px; }
+  .steps60 li { counter-increment: s; position: relative; padding: 9px 12px 9px 44px; background: var(--parch); border: 1px solid var(--line); border-radius: 9px; font-size: 14px; }
+  .steps60 li::before {
+    content: counter(s); position: absolute; left: 11px; top: 9px; width: 23px; height: 23px; border-radius: 50%;
+    background: var(--red); color: #fff; font: 700 12px/23px var(--sans); text-align: center;
+  }
+  .kbd { font: 600 12.5px var(--sans); background: var(--card); border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 5px; padding: 0 6px; white-space: nowrap; }
+  .cta { margin-top: 18px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .cta a.btn { text-decoration: none; }
+  footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 36px; }
+
+  @media (max-width: 820px) {
+    h1 { font-size: 32px; }
+    .funnel { grid-template-columns: repeat(2, 1fr); }
+    .outputs { grid-template-columns: 1fr; }
+    .lab { grid-template-columns: 1fr; }
+    .score { border-left: 0; border-top: 1px solid var(--line); }
+    .steps60 { grid-template-columns: 1fr; }
+    .mock { height: auto; }
+    .m-body { grid-template-columns: 1fr; }
+    .nav-links { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <div class="brand"><div class="brand-mark">RS</div> How RedString Works</div>
+  <div class="nav-links" id="navLinks">
+    <a href="#s1"><span class="n">1</span>Shrink</a>
+    <a href="#s2"><span class="n">2</span>Evasion</a>
+    <a href="#s3"><span class="n">3</span>Merge</a>
+    <a href="#s4"><span class="n">4</span>Freeze</a>
+    <a href="#s5"><span class="n">5</span>Use the app</a>
+  </div>
+</nav>
+
+<div class="wrap">
+
+  <header class="hero">
+    <div class="eyebrow">A 2-minute playable guide</div>
+    <h1>RedString pins the <em>red string</em> between<br>accounts that look innocent alone.</h1>
+    <p class="lede">
+      Criminals move stolen money through chains of "mule" accounts.
+      Each account looks normal when you check it alone.
+      RedString looks at the <b>connections</b> between accounts, so the whole chain becomes visible.
+      Play the 5 short stages below. Each one is one idea.
+    </p>
+    <div class="hero-facts">
+      <span class="fact"><b>0</b> servers</span>
+      <span class="fact"><b>0</b> API keys</span>
+      <span class="fact">Runs <b>100%</b> in your browser</span>
+      <span class="fact">Real <b>ICIJ</b> offshore data</span>
+    </div>
+  </header>
+
+  <!-- ================= STAGE 1 ================= -->
+  <section class="stage" id="s1">
+    <div class="stage-num">Stage 1 of 5</div>
+    <h2>From 4.15 million rows to one tiny file</h2>
+    <p class="intro">
+      A bank has millions of payments every day. Nobody can look at all of them.
+      Each night, RedString reads the full payment log, keeps only one day, finds the suspicious accounts, and saves a small case file that an investigator can open on a laptop.
+    </p>
+    <div class="row">
+      <button class="btn primary" id="scanBtn">&#9654; Run Nightly DuckDB Scan</button>
+      <button class="btn ghost" id="scanReset" disabled>Reset</button>
+    </div>
+
+    <div class="board">
+      <div class="funnel">
+        <div class="step" data-i="0"><div class="tool">Parquet file</div><div class="big">4,150,000</div><div class="lbl">payments in the full log</div></div>
+        <div class="step" data-i="1"><div class="tool">DuckDB</div><div class="big">1,114,921</div><div class="lbl">payments in one 24-hour window</div></div>
+        <div class="step" data-i="2"><div class="tool">RelateDB graph</div><div class="big">825</div><div class="lbl">accounts &middot; 855 payments kept</div></div>
+        <div class="step" data-i="3"><div class="tool">4 graph detectors</div><div class="big">14</div><div class="lbl">accounts flagged for review</div></div>
+        <div class="step final" data-i="4"><div class="tool">Case file</div><div class="big">728 KB</div><div class="lbl">one portable <span class="mono">.rl</span> file</div></div>
+      </div>
+      <div class="bars">
+        <div class="bar-track"><div class="bar-fill" id="scanBar"></div></div>
+        <div class="bar-caption"><span id="scanCount">4,150,000 rows</span><span>width = how much data is left</span></div>
+      </div>
+      <div class="outputs">
+        <div class="file" data-f="0"><div class="ico" style="background:var(--red)">.rl</div><div><div class="name">mule_daily_case.rl</div><div class="sub">The whole case in one file. Hand it to a colleague.</div></div></div>
+        <div class="file" data-f="1"><div class="ico" style="background:var(--brass)">.md</div><div><div class="name">sar-vault/</div><div class="sub">14 account + 14 decision notes, readable in any text editor.</div></div></div>
+        <div class="file" data-f="2"><div class="ico" style="background:var(--green)">.md</div><div><div class="name">daily_digest.md</div><div class="sub">The morning summary with scores.</div></div></div>
+      </div>
+      <div class="log" id="scanLog">$ python3 scripts/daily_mule_scan.py   # press the red button</div>
+    </div>
+    <div class="why"><b>Why it matters:</b> the investigator gets a small, private file instead of a giant database. No customer data goes to a cloud service. A GitHub Actions job can run this scan every day at 02:00 UTC.</div>
+  </section>
+
+  <!-- ================= STAGE 2 ================= -->
+  <section class="stage" id="s2">
+    <div class="stage-num">Stage 2 of 5</div>
+    <h2>Why flat rules fail</h2>
+    <p class="intro">
+      Banks often use <b>flat rules</b>: simple checks on one payment or one account, like "flag any payment of $9,200 or more".
+      Criminals know these rules and change their behavior to slip under them.
+      Play the criminal: use each trick below and watch which checks still catch the ring.
+    </p>
+    <div class="row">
+      <button class="btn" id="tSmurf">1. Split Into 4 Smurfs</button>
+      <button class="btn" id="tHop">2. Add Extra Mule Hop</button>
+      <button class="btn" id="tDelay">3. Add 45-Min Delay</button>
+      <button class="btn ghost" id="tReset">Reset Clean Ring</button>
+    </div>
+
+    <div class="board lab">
+      <svg viewBox="0 0 700 300" role="img" aria-label="Money flow from victims through mule accounts to a cash-out account">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9A8F7A"/></marker>
+          <marker id="arrR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#C63D2F"/></marker>
+        </defs>
+
+        <!-- green "graph sees the path" glow -->
+        <g id="pathGlow">
+          <polyline id="glowA" class="glow" points="70,90 220,150 380,150 620,150"/>
+          <polyline id="glowB" class="glow-dash" points="70,90 220,150 380,150 620,150"/>
+        </g>
+
+        <!-- edges -->
+        <g stroke="#9A8F7A" stroke-width="2" fill="none" marker-end="url(#arr)">
+          <line x1="88" y1="98" x2="196" y2="142"/>
+          <line x1="88" y1="212" x2="196" y2="160"/>
+        </g>
+        <text x="118" y="104" font-size="11" fill="#5C574D">$4,800</text>
+        <text x="118" y="218" font-size="11" fill="#5C574D">$4,950</text>
+
+        <g id="hlSingle" class="fade">
+          <line x1="246" y1="150" x2="352" y2="150" stroke="#9A8F7A" stroke-width="3" marker-end="url(#arr)"/>
+          <text x="300" y="140" text-anchor="middle" font-size="12" font-weight="700" fill="#1C201E">$9,400</text>
+        </g>
+        <g id="hlSmurf" class="fade hide" stroke="#C63D2F" stroke-width="1.6" fill="none" marker-end="url(#arrR)">
+          <path d="M246,146 Q300,108 354,144"/>
+          <path d="M246,148 Q300,132 354,148"/>
+          <path d="M246,152 Q300,168 354,152"/>
+          <path d="M246,154 Q300,192 354,156"/>
+        </g>
+        <text id="hlSmurfLbl" class="fade hide" x="300" y="106" text-anchor="middle" font-size="12" font-weight="700" fill="#C63D2F">4 &times; $2,350</text>
+
+        <g id="lcDirect" class="fade">
+          <line x1="406" y1="150" x2="592" y2="150" stroke="#9A8F7A" stroke-width="3" marker-end="url(#arr)"/>
+        </g>
+        <g id="lcGhost" class="fade hide">
+          <line x1="406" y1="150" x2="476" y2="150" stroke="#9A8F7A" stroke-width="3" marker-end="url(#arr)"/>
+          <line x1="526" y1="150" x2="592" y2="150" stroke="#9A8F7A" stroke-width="3" marker-end="url(#arr)"/>
+          <circle cx="501" cy="150" r="22" fill="#33557A" stroke="#C63D2F" stroke-width="3"/>
+          <text x="501" y="154" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">Ghost</text>
+          <text x="501" y="190" text-anchor="middle" font-size="11" fill="#5C574D">new mule</text>
+        </g>
+        <text id="lcLbl" x="455" y="136" text-anchor="middle" font-size="12" font-weight="700" fill="#1C201E">7 min later</text>
+
+        <g id="clock" class="fade hide">
+          <circle cx="455" cy="98" r="15" fill="#FBF2DE" stroke="#B87D22" stroke-width="2"/>
+          <path d="M455,89 L455,98 L462,102" stroke="#B87D22" stroke-width="2" fill="none" stroke-linecap="round"/>
+          <text x="476" y="102" font-size="11" font-weight="700" fill="#B87D22">+45 min</text>
+        </g>
+
+        <!-- nodes -->
+        <g font-size="11" font-weight="700" text-anchor="middle">
+          <circle cx="70" cy="90" r="22" fill="#B87D22"/><text x="70" y="94" fill="#fff">Victim</text>
+          <circle cx="70" cy="220" r="22" fill="#B87D22"/><text x="70" y="224" fill="#fff">Victim</text>
+          <circle cx="220" cy="150" r="28" fill="#C63D2F" stroke="#7F1D1D" stroke-width="3"/><text x="220" y="148" fill="#fff">Mule</text><text x="220" y="161" fill="#fff">Hub</text>
+          <circle cx="380" cy="150" r="26" fill="#33557A"/><text x="380" y="148" fill="#fff">Layer</text><text x="380" y="161" fill="#fff">2</text>
+          <circle cx="620" cy="150" r="28" fill="#1C201E"/><text x="620" y="148" fill="#fff">Cash-</text><text x="620" y="161" fill="#fff">Out</text>
+        </g>
+        <text x="350" y="282" text-anchor="middle" font-size="12" fill="#5C574D">Green dashes = the path the graph check still follows</text>
+      </svg>
+
+      <div class="score">
+        <h4>Flat bank rules</h4>
+        <div class="rule" id="r1"><div>One payment &ge; $9,200<small>beaten by: splitting</small></div><span class="pill caught">CAUGHT</span></div>
+        <div class="rule" id="r2"><div>Fixed 3-step pattern<small>beaten by: an extra hop</small></div><span class="pill caught">CAUGHT</span></div>
+        <div class="rule" id="r3"><div>Money moves on in &lt; 15 min<small>beaten by: waiting</small></div><span class="pill caught">CAUGHT</span></div>
+        <div class="verdict ok" id="flatVerdict">Flat rules: CAUGHT</div>
+        <h4 style="margin-top:6px">RelateDB graph</h4>
+        <div class="rule"><div>Any path of 2 to 5 hops from victim to cash-out<small>follows the money, not one payment</small></div><span class="pill caught">CAUGHT</span></div>
+        <div class="verdict ok">Graph: CAUGHT</div>
+      </div>
+    </div>
+    <div class="why"><b>Why it matters:</b> each trick beats one flat rule, so banks must keep adding rules. The graph check asks one question, "does money still travel from the victim to the cash-out?", and the answer stays yes. This toy is simplified. The real <b>Evasion Lab</b> tab runs these tricks as real database writes and scores 2 flat rules against 4 graph checks.</div>
+  </section>
+
+  <!-- ================= STAGE 3 ================= -->
+  <section class="stage" id="s3">
+    <div class="stage-num">Stage 3 of 5</div>
+    <h2>Same person, 3 spellings</h2>
+    <p class="intro">
+      Offshore records are typed by hand, so one company can appear under two spellings.
+      The database then sees two strangers, and the links between their networks stay hidden.
+      This pair is <b>real</b>, from the ICIJ Offshore Leaks data. Spot the difference, then merge them.
+    </p>
+    <div class="row">
+      <button class="btn primary" id="mergeBtn">Merge (:SAME_AS)</button>
+      <span class="badge off" id="mergeBadge">0 new connections</span>
+    </div>
+    <div class="board">
+      <svg viewBox="0 0 760 300" role="img" aria-label="Two islands of offshore records joined by a merge">
+        <g id="islandEdges" stroke="#9A8F7A" stroke-width="1.6"></g>
+        <path id="sameAs" class="string" d="M245,150 C320,95 440,95 515,150" stroke-dasharray="400"/>
+        <text id="sameAsLbl" class="fade hide" x="380" y="96" text-anchor="middle" font-size="12" font-weight="700" fill="#C63D2F" font-family="ui-monospace, Menlo, monospace">[:SAME_AS]</text>
+        <g id="islandNodes"></g>
+        <g font-size="12" font-weight="700" text-anchor="middle" fill="#1C201E">
+          <text x="200" y="210">BIGLAND ENTERPRISES INC.</text>
+          <text x="200" y="226" font-size="10.5" fill="#5C574D" font-family="ui-monospace, Menlo, monospace">officer 12175695</text>
+          <text x="560" y="210">BIGLAND ENTR<tspan fill="#C63D2F">EP</tspan>RISES INC.</text>
+          <text x="560" y="226" font-size="10.5" fill="#5C574D" font-family="ui-monospace, Menlo, monospace">officer 12175731</text>
+        </g>
+        <text x="380" y="285" text-anchor="middle" font-size="12" fill="#5C574D">Gold = officer &middot; Green = shell company &middot; Purple = law firm or agent</text>
+      </svg>
+    </div>
+    <div class="why"><b>Why it matters:</b> one click joins the two records with a <span class="mono">[:SAME_AS]</span> link and writes a <span class="mono">(:Judgment)</span> note that says who merged them and why. Nothing is deleted, so <b>Undo Merge</b> puts it back. In the real app this pair reports <b>+9 newly bridged nodes</b>; the second real pair, <span class="mono">MOSSFON NOMINEES</span>, reports +10.</div>
+  </section>
+
+  <!-- ================= STAGE 4 ================= -->
+  <section class="stage" id="s4">
+    <div class="stage-num">Stage 4 of 5</div>
+    <h2>Which single mule should we freeze?</h2>
+    <p class="intro">
+      Police can freeze only a few accounts quickly. Freeze the wrong one and the money just flows around it.
+      <b>Click a red account</b> on the board to freeze it and see how much money stops.
+    </p>
+    <div class="row">
+      <button class="btn" id="fLeaf">Freeze the Leaf Mule</button>
+      <button class="btn" id="fHub">Freeze the Keystone Hub</button>
+      <button class="btn ghost" id="fReset" disabled>Unfreeze</button>
+    </div>
+    <div class="board">
+      <svg viewBox="0 0 760 290" role="img" aria-label="A mule network with one keystone hub and one leaf mule">
+        <defs>
+          <marker id="arrF" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#9A8F7A"/></marker>
+        </defs>
+        <g id="fEdges" stroke="#B87D22" stroke-width="2.4" fill="none" marker-end="url(#arrF)"></g>
+        <g id="fNodes" font-size="11" font-weight="700" text-anchor="middle"></g>
+      </svg>
+      <div class="meter">
+        <div class="meter-track"><div class="meter-fill" id="meterFill"></div></div>
+        <div class="meter-val" id="meterVal">0%</div>
+        <div class="meter-note" id="meterNote">Nothing frozen yet. 100% of stolen money reaches the cash-out accounts.</div>
+      </div>
+    </div>
+    <div class="why"><b>Why it matters:</b> the right freeze stops most of the ring. In the real app, click any account on the board: the right panel shows <b>Downstream accounts cut off</b>, <b>Direct transfers cut</b> and <b>Volume halted</b>, and <b>Simulate Freezing Account</b> paints it blue. The <b>Top 5 Keystone Mules</b> list ranks the best freeze targets for you. (The percentages in this toy are illustrative.)</div>
+  </section>
+
+  <!-- ================= STAGE 5 ================= -->
+  <section class="stage" id="s5">
+    <div class="stage-num">Stage 5 of 5</div>
+    <h2>Click-by-click cheat sheet for the real app</h2>
+    <p class="intro">This is a map of the real RedString screen. <b>Click any numbered area</b> to learn what it does.</p>
+
+    <div class="mock" id="mock">
+      <div class="m-top">
+        <div class="hot" data-k="cases" style="display:flex;gap:5px;padding:2px"><span class="tagn">1</span><span class="m-chip lt">Case 1: Fintech Mule Watchdog (IBM AML)</span><span class="m-chip">Case 2: Real ICIJ Offshore Leaks</span></div>
+        <div style="flex:1"></div>
+        <div class="hot" data-k="help" style="display:flex;gap:5px;padding:2px"><span class="tagn">2</span><span class="m-chip">Quick Guide</span><span class="m-chip">How It Works</span></div>
+        <div class="hot" data-k="export" style="display:flex;gap:5px;padding:2px"><span class="tagn">3</span><span class="m-chip">Export SAR (.md)</span><span class="m-chip">Seal Case Card (.svg)</span></div>
+      </div>
+      <div class="m-body">
+        <div class="m-side">
+          <div class="m-tabs">
+            <div class="m-tab on hot" data-k="lenses"><span class="tagn">4</span>Lenses</div>
+            <div class="m-tab hot" data-k="evasion"><span class="tagn">5</span>Evasion Lab</div>
+            <div class="m-tab hot" data-k="merger"><span class="tagn">6</span>Merger</div>
+            <div class="m-tab hot" data-k="cron"><span class="tagn">7</span>Daily Cron</div>
+          </div>
+          <div class="m-box"><b>Rapid Pass-Through Chains</b><br><span style="color:var(--muted)">3-hop layering within 60 min&hellip;</span></div>
+          <div class="m-box"><b>Fan-In / Fan-Out Smurfing Hubs</b></div>
+          <div class="m-box"><b>Time-Ordered Circular Wash Loops</b></div>
+          <div class="m-box"><b>Shared Herder Infra (Red String)</b></div>
+          <div class="m-box"><b>Proactive Daily Alerts (:Judgment)</b></div>
+          <div class="m-box hot" data-k="csv" style="border-style:dashed"><span class="tagn">8</span><b>Bring Your Own Transactions</b><br>Upload CSV &middot; Sample CSV</div>
+        </div>
+        <div class="m-center">
+          <div class="m-reel hot" data-k="reel"><span class="tagn">9</span>Film Reel &nbsp;&#9654; &#9197; &#8634; &nbsp;<span style="display:inline-block;width:40%;height:4px;background:var(--line2);border-radius:2px;vertical-align:middle"></span></div>
+          <div class="m-canvas hot" data-k="board" style="border-radius:0"><span class="tagn" style="top:8px;right:8px">10</span>
+            <svg viewBox="0 0 300 160" style="position:absolute;inset:0;height:100%" preserveAspectRatio="xMidYMid meet">
+              <g stroke="#B87D22" stroke-width="2"><line x1="50" y1="40" x2="140" y2="80"/><line x1="50" y1="120" x2="140" y2="80"/><line x1="140" y1="80" x2="240" y2="50"/><line x1="140" y1="80" x2="240" y2="115"/></g>
+              <line x1="240" y1="50" x2="240" y2="115" stroke="#C63D2F" stroke-width="2" stroke-dasharray="5 4"/>
+              <circle cx="50" cy="40" r="10" fill="#33557A"/><circle cx="50" cy="120" r="10" fill="#33557A"/><circle cx="140" cy="80" r="13" fill="#C63D2F"/><circle cx="240" cy="50" r="11" fill="#C63D2F"/><circle cx="240" cy="115" r="11" fill="#3B82F6"/>
+            </svg>
+          </div>
+          <div class="m-xray hot" data-k="xray" style="border-radius:0"><span class="tagn" style="top:-9px;right:8px">11</span>CYPHER 25 X-RAY - Rapid Pass-Through Chains &nbsp; [&#9654; Run Cypher]</div>
+        </div>
+        <div class="m-insp">
+          <div class="m-box hot" data-k="dossier"><span class="tagn">12</span><b>Node Dossier &amp; Freeze Simulator</b><br><span style="color:var(--muted)">Simulate Freezing Account</span></div>
+          <div class="m-box hot" data-k="keystones"><span class="tagn">13</span><b>Top 5 Keystone Mules</b><br>1 &middot; 2 &middot; 3 &middot; 4 &middot; 5</div>
+          <div class="m-box"><b>Case Overview</b></div>
+        </div>
+      </div>
+    </div>
+    <div class="explain" id="explain"><h5>Pick a numbered area</h5><p>Start with 1, the case buttons at the top. Every number explains one part of the screen.</p></div>
+
+    <h3 style="font-family:var(--serif);font-size:21px;margin:22px 0 0">Try this in 60 seconds</h3>
+    <ol class="steps60">
+      <li>Click <span class="kbd">Case 1: Fintech Mule Watchdog (IBM AML)</span>. Wait for the green "nodes &middot; edges" badge.</li>
+      <li>On the <span class="kbd">Lenses</span> tab, click <span class="kbd">Rapid Pass-Through Chains</span>. The board shows the flagged accounts in red.</li>
+      <li>Press <span class="kbd">&#9654;</span> on the <b>Film Reel</b> bar to replay the money moving, one payment at a time.</li>
+      <li>In <b>Top 5 Keystone Mules</b>, click #1, then <span class="kbd">Simulate Freezing Account</span>.</li>
+      <li>Open <span class="kbd">Evasion Lab</span>, click the 4 tricks, watch FLAT turn MISSED, then click <span class="kbd">Tighten Cypher Rule</span>.</li>
+      <li>Click <span class="kbd">Case 2: Real ICIJ Offshore Leaks</span>, open <span class="kbd">Merger</span>, click <span class="kbd">Merge (:SAME_AS)</span> on the BIGLAND pair.</li>
+      <li>Click <span class="kbd">Seal Case Card (.svg)</span> to save a one-page summary image.</li>
+      <li>Click <span class="kbd">Export SAR (.md)</span> to save the report with the exact query used.</li>
+    </ol>
+
+    <div class="cta">
+      <a class="btn primary" href="./">Open RedString &rarr;</a>
+      <a class="btn" href="http://127.0.0.1:5173/">Open local dev app (127.0.0.1:5173)</a>
+      <span style="font-size:13px;color:var(--muted)">Full written guide: <span class="mono">docs/user-guide.md</span></span>
+    </div>
+  </section>
+
+  <footer>RedString &middot; local-first graph investigator on RelateDB v1.6.0 &middot; Presence in the ICIJ data does not mean wrongdoing.</footer>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  function el(tag, attrs, parent, text) {
+    var n = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) n.setAttribute(k, attrs[k]);
+    if (text != null) n.textContent = text;
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function markDone(n) {
+    var a = document.querySelector('#navLinks a[href="#s' + n + '"]');
+    if (a) a.classList.add('done');
+  }
+
+  /* ---------- Stage 1: nightly scan ---------- */
+  var steps = document.querySelectorAll('.step');
+  var files = document.querySelectorAll('.file');
+  var scanTimers = [];
+  var STAGES = [
+    { rows: 4150000, pct: 100, log: '$ python3 scripts/daily_mule_scan.py\n> Opening ibm_hi_small_0.parquet (4,150,000 rows)...' },
+    { rows: 1114921, pct: 27, log: '> DuckDB keeps one day: 2022/09/01 00:00 to 2022/09/02 00:00 UTC -> 1,114,921 rows' },
+    { rows: 855, pct: 6, log: '> Load into RelateDB graph: 825 accounts, 855 payments (SENT links)' },
+    { rows: 14, pct: 2, log: '> Run 4 graph detectors -> 14 accounts flagged, (:Judgment) note stamped on each' },
+    { rows: 1, pct: 1, log: '> Saved mule_daily_case.rl (728 KB), sar-vault/ (28 notes), daily_digest.md\n> Done. Open the file in RedString or the relate CLI.' }
+  ];
+  function fmt(n) { return n.toLocaleString('en-US'); }
+  function animateCount(from, to, ms) {
+    if (reduced) { $('scanCount').textContent = fmt(to) + ' rows'; return; }
+    var t0 = performance.now();
+    function tick(t) {
+      var p = Math.min(1, (t - t0) / ms);
+      var v = Math.round(from + (to - from) * (1 - Math.pow(1 - p, 3)));
+      $('scanCount').textContent = fmt(v) + (v === 1 ? ' case file' : ' rows');
+      if (p < 1) requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+  function resetScan() {
+    scanTimers.forEach(clearTimeout); scanTimers = [];
+    steps.forEach(function (s) { s.classList.remove('on'); });
+    files.forEach(function (f) { f.classList.remove('on'); });
+    $('scanBar').style.width = '100%';
+    $('scanCount').textContent = '4,150,000 rows';
+    $('scanLog').textContent = '$ python3 scripts/daily_mule_scan.py   # press the red button';
+    $('scanBtn').disabled = false; $('scanReset').disabled = true;
+  }
+  $('scanBtn').addEventListener('click', function () {
+    resetScan();
+    $('scanBtn').disabled = true;
+    var log = '';
+    var gap = reduced ? 0 : 1100;
+    STAGES.forEach(function (st, i) {
+      scanTimers.push(setTimeout(function () {
+        steps[i].classList.add('on');
+        $('scanBar').style.width = st.pct + '%';
+        animateCount(i ? STAGES[i - 1].rows : st.rows, st.rows, 900);
+        log += (log ? '\n' : '') + st.log;
+        $('scanLog').textContent = log;
+        if (i === STAGES.length - 1) {
+          files.forEach(function (f, j) {
+            scanTimers.push(setTimeout(function () { f.classList.add('on'); }, reduced ? 0 : 250 * j));
+          });
+          $('scanReset').disabled = false;
+          markDone(1);
+        }
+      }, gap * i + 120));
+    });
+  });
+  $('scanReset').addEventListener('click', resetScan);
+
+  /* ---------- Stage 2: evasion lab ---------- */
+  var ev = { smurf: false, hop: false, delay: false };
+  var tricks = { smurf: 'tSmurf', hop: 'tHop', delay: 'tDelay' };
+  var trickLabels = { smurf: '1. Split Into 4 Smurfs', hop: '2. Add Extra Mule Hop', delay: '3. Add 45-Min Delay' };
+  function setRule(id, missed) {
+    var r = $(id), p = r.querySelector('.pill');
+    r.classList.toggle('bad', missed);
+    p.className = 'pill ' + (missed ? 'missed' : 'caught');
+    p.textContent = missed ? 'MISSED' : 'CAUGHT';
+  }
+  function renderLab() {
+    $('hlSingle').classList.toggle('hide', ev.smurf);
+    $('hlSmurf').classList.toggle('hide', !ev.smurf);
+    $('hlSmurfLbl').classList.toggle('hide', !ev.smurf);
+    $('lcDirect').classList.toggle('hide', ev.hop);
+    $('lcGhost').classList.toggle('hide', !ev.hop);
+    $('clock').classList.toggle('hide', !ev.delay);
+    var lbl = $('lcLbl');
+    lbl.textContent = ev.delay ? '52 min later' : '7 min later';
+    lbl.setAttribute('fill', ev.delay ? '#C63D2F' : '#1C201E');
+    lbl.setAttribute('x', ev.hop ? '441' : '455');
+    var pts = ev.hop ? '70,90 220,150 380,150 501,150 620,150' : '70,90 220,150 380,150 620,150';
+    $('glowA').setAttribute('points', pts);
+    $('glowB').setAttribute('points', pts);
+    setRule('r1', ev.smurf); setRule('r2', ev.hop); setRule('r3', ev.delay);
+    var beaten = (ev.smurf ? 1 : 0) + (ev.hop ? 1 : 0) + (ev.delay ? 1 : 0);
+    var v = $('flatVerdict');
+    if (beaten === 0) { v.className = 'verdict ok'; v.textContent = 'Flat rules: CAUGHT'; }
+    else if (beaten < 3) { v.className = 'verdict warn'; v.textContent = beaten + ' of 3 flat rules now MISS'; }
+    else { v.className = 'verdict bad'; v.textContent = 'Flat rules: MISSED - ring is invisible'; }
+    for (var k in tricks) {
+      var b = $(tricks[k]);
+      b.disabled = ev[k];
+      b.innerHTML = trickLabels[k] + (ev[k] ? ' <span class="chk">&#10003;</span>' : '');
+    }
+    if (beaten === 3) markDone(2);
+  }
+  Object.keys(tricks).forEach(function (k) {
+    $(tricks[k]).addEventListener('click', function () { ev[k] = true; renderLab(); });
+  });
+  $('tReset').addEventListener('click', function () { ev = { smurf: false, hop: false, delay: false }; renderLab(); });
+  renderLab();
+
+  /* ---------- Stage 3: entity merger ---------- */
+  var C = { officer: '#B87D22', entity: '#237054', inter: '#5E4B8B' };
+  var A = { x: 200, y: 150 }, B = { x: 560, y: 150 };
+  var leftN = [
+    { x: 95, y: 70, t: 'entity' }, { x: 200, y: 50, t: 'entity' }, { x: 300, y: 70, t: 'inter' }, { x: 80, y: 160, t: 'entity' }
+  ];
+  var rightN = [
+    { x: 460, y: 70, t: 'entity' }, { x: 560, y: 50, t: 'entity' }, { x: 665, y: 70, t: 'entity' },
+    { x: 690, y: 155, t: 'inter' }, { x: 450, y: 180, t: 'entity' }
+  ];
+  var eG = $('islandEdges'), nG = $('islandNodes');
+  var newNodes = [];
+  function island(center, list) {
+    list.forEach(function (n) {
+      el('line', { x1: center.x, y1: center.y, x2: n.x, y2: n.y }, eG);
+      var c = el('circle', { cx: n.x, cy: n.y, r: 11, fill: C[n.t], 'class': 'island-node' }, nG);
+      newNodes.push({ c: c, color: C[n.t] });
+    });
+    el('circle', { cx: center.x, cy: center.y, r: 20, fill: C.officer, stroke: '#7A5212', 'stroke-width': 2 }, nG);
+    el('text', { x: center.x, y: center.y + 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: '#fff' }, nG, 'Officer');
+  }
+  island(A, leftN); island(B, rightN);
+  var merged = false, mergeTimers = [];
+  $('mergeBtn').addEventListener('click', function () {
+    merged = !merged;
+    mergeTimers.forEach(clearTimeout); mergeTimers = [];
+    $('sameAs').classList.toggle('taut', merged);
+    $('sameAsLbl').classList.toggle('hide', !merged);
+    $('mergeBtn').textContent = merged ? 'Undo Merge' : 'Merge (:SAME_AS)';
+    $('mergeBtn').className = merged ? 'btn' : 'btn primary';
+    var badge = $('mergeBadge');
+    if (!merged) {
+      newNodes.forEach(function (n) { n.c.classList.remove('lit'); });
+      badge.className = 'badge off'; badge.textContent = '0 new connections';
+      return;
+    }
+    var count = 0;
+    newNodes.forEach(function (n, i) {
+      mergeTimers.push(setTimeout(function () {
+        n.c.classList.add('lit');
+        count++;
+        badge.className = 'badge on';
+        badge.textContent = '+' + count + ' newly bridged nodes';
+      }, reduced ? 0 : 700 + i * 110));
+    });
+    markDone(3);
+  });
+
+  /* ---------- Stage 4: blast radius ---------- */
+  var FN = {
+    v1: { x: 50, y: 40, l: 'Victim', c: '#B87D22' }, v2: { x: 50, y: 110, l: 'Victim', c: '#B87D22' },
+    v3: { x: 50, y: 180, l: 'Victim', c: '#B87D22' }, v4: { x: 50, y: 250, l: 'Victim', c: '#B87D22' },
+    hub: { x: 230, y: 115, l: 'Keystone', l2: 'Hub', c: '#C63D2F', r: 30, click: 'hub' },
+    m1: { x: 420, y: 45, l: 'Mule', c: '#33557A' }, m2: { x: 420, y: 115, l: 'Mule', c: '#33557A' }, m3: { x: 420, y: 185, l: 'Mule', c: '#33557A' },
+    leaf: { x: 420, y: 255, l: 'Leaf', l2: 'Mule', c: '#C63D2F', r: 24, click: 'leaf' },
+    c1: { x: 650, y: 80, l: 'Cash-', l2: 'Out', c: '#1C201E' }, c2: { x: 650, y: 200, l: 'Cash-', l2: 'Out', c: '#1C201E' },
+    m4: { x: 230, y: 230, l: 'Mule', c: '#33557A' }
+  };
+  var FE = [
+    ['v1', 'hub', 'hub'], ['v2', 'hub', 'hub'], ['v3', 'hub', 'hub'],
+    ['hub', 'm1', 'hub'], ['hub', 'm2', 'hub'], ['hub', 'm3', 'hub'],
+    ['m1', 'c1', 'hub'], ['m2', 'c1', 'hub'], ['m3', 'c2', 'hub'],
+    ['v4', 'leaf', ''], ['leaf', 'c2', 'leaf'], ['v4', 'm4', ''], ['m4', 'c2', '']
+  ];
+  var fEdges = $('fEdges'), fNodes = $('fNodes'), edgeEls = [], nodeEls = {};
+  FE.forEach(function (e) {
+    var a = FN[e[0]], b = FN[e[1]];
+    var ra = a.r || 20, rb = (b.r || 20) + 4;
+    var dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy);
+    var line = el('line', {
+      x1: a.x + dx / d * ra, y1: a.y + dy / d * ra, x2: b.x - dx / d * rb, y2: b.y - dy / d * rb, 'class': 'e'
+    }, fEdges);
+    edgeEls.push({ el: line, cut: e[2] });
+  });
+  Object.keys(FN).forEach(function (k) {
+    var n = FN[k];
+    var g = el('g', n.click ? { 'class': 'clickable', role: 'button', tabindex: 0, 'aria-label': 'Freeze ' + n.l + ' ' + (n.l2 || '') } : {}, fNodes);
+    var c = el('circle', { cx: n.x, cy: n.y, r: n.r || 20, fill: n.c, stroke: '#FFFDF8', 'stroke-width': 2 }, g);
+    if (n.l2) {
+      el('text', { x: n.x, y: n.y - 2, fill: '#fff' }, g, n.l);
+      el('text', { x: n.x, y: n.y + 11, fill: '#fff' }, g, n.l2);
+    } else {
+      el('text', { x: n.x, y: n.y + 4, fill: '#fff', 'font-size': 10 }, g, n.l);
+    }
+    nodeEls[k] = { c: c, color: n.c };
+    if (n.click) {
+      g.addEventListener('click', function () { freeze(n.click); });
+      g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); freeze(n.click); } });
+    }
+  });
+  var FREEZE = {
+    leaf: { pct: 10, note: 'Leaf Mule frozen: only its own path is cut. About 10% of the money stops. The rest flows around it.' },
+    hub: { pct: 85, note: 'Keystone Hub frozen: every path through the hub is cut. About 85% of the money stops with one freeze.' }
+  };
+  function freeze(which) {
+    edgeEls.forEach(function (e) { e.el.classList.toggle('cut', !!which && e.cut === which); });
+    nodeEls.hub.c.setAttribute('fill', which === 'hub' ? '#3B82F6' : nodeEls.hub.color);
+    nodeEls.leaf.c.setAttribute('fill', which === 'leaf' ? '#3B82F6' : nodeEls.leaf.color);
+    var f = which ? FREEZE[which] : null;
+    $('meterFill').style.width = (f ? f.pct : 0) + '%';
+    $('meterVal').textContent = (f ? f.pct : 0) + '%';
+    $('meterNote').textContent = f ? f.note : 'Nothing frozen yet. 100% of stolen money reaches the cash-out accounts.';
+    $('fReset').disabled = !which;
+    $('fLeaf').disabled = which === 'leaf';
+    $('fHub').disabled = which === 'hub';
+    if (which === 'hub') markDone(4);
+  }
+  $('fLeaf').addEventListener('click', function () { freeze('leaf'); });
+  $('fHub').addEventListener('click', function () { freeze('hub'); });
+  $('fReset').addEventListener('click', function () { freeze(null); });
+
+  /* ---------- Stage 5: cheat sheet ---------- */
+  var HELP = {
+    cases: ['1 · Case buttons', 'Switch between two investigations. Case 1 is a fintech mule ring from the IBM AMLworld benchmark (825 accounts). Case 2 is real ICIJ Offshore Leaks data (640 nodes). Switching reloads everything.'],
+    help: ['2 · Quick Guide and How It Works', 'Quick Guide opens a 4-click start card inside the app. How It Works opens this page in a new tab.'],
+    export: ['3 · Export SAR (.md) and Seal Case Card (.svg)', 'Export SAR saves a Markdown report: case name, active lens, frozen account, merges, and the exact last query with its time. Seal Case Card saves a one-page SVG summary image of the current board.'],
+    lenses: ['4 · Lenses tab', 'Each lens is a saved detective question. Click one and the board shows the accounts it finds. The small number on the right is how many results it has. Case 1 has 5 lenses plus a score table; Case 2 has 4 lenses on real offshore data.'],
+    evasion: ['5 · Evasion Lab tab (Case 1 only)', 'Play the criminal. Four tricks change the ring for real: split into smurfs, insert an extra mule hop, add a 45-minute delay, swap to a burner device. The table shows FLAT rules turning MISSED while GRAPH checks stay CAUGHT. Then click Tighten Cypher Rule. Reset Clean Ring starts over.'],
+    merger: ['6 · Merger tab', 'Lists names that look like the same person or company spelled differently. Merge (:SAME_AS) joins them and shows how many new nodes become reachable. Undo Merge reverses it. Best on Case 2 (BIGLAND, MOSSFON).'],
+    cron: ['7 · Daily Cron tab', 'Explains the nightly scan: 4.15M Parquet rows scanned by DuckDB, 14 proactive alerts, one portable .rl file. It shows the 3 terminal commands to run the scan, query the file, and share it with an AI assistant over MCP. Nothing to click here; it is a reference card.'],
+    csv: ['8 · Bring Your Own Transactions (Case 1, Lenses tab)', 'Drop or upload a CSV with columns from_id, to_id, amount, ts. It loads only in your browser and all 4 detectors run at once. Sample CSV loads a ready-made ring. The download icon saves that sample. IBM Slice switches back to the built-in data.'],
+    reel: ['9 · Film Reel (Case 1)', 'Replays the money in time order. Play, Step one payment, Reset to the full graph, or drag the slider. The readout shows the time, total money moved so far, and step count.'],
+    board: ['10 · Corkboard', 'The graph. Red = flagged account. Blue-gray = account. Gold lines = money. Red dashed lines = a shared phone or IP address (the "red string"). Blue = frozen. Hover a node for its name; click it to open its dossier. Buttons in the corner fit and zoom.'],
+    xray: ['11 · Cypher X-Ray drawer', 'Shows the exact database query behind what you see, how many milliseconds it took, and the raw results. You can edit the query and press Run Cypher. Hide or show it with the Cypher X-Ray button above the board.'],
+    dossier: ['12 · Node Dossier & Freeze Simulator', 'Click any account to see its type and ID. For Case 1 accounts it shows Downstream accounts cut off, Direct transfers cut, and Volume halted. Simulate Freezing Account paints it blue and cuts its links; Unfreeze Account reverses it.'],
+    keystones: ['13 · Top 5 Keystone Mules (Case 1)', 'The flagged accounts whose freeze would cut the most downstream accounts within 3 hops, then the most money. Click one to jump to it on the board.']
+  };
+  var hots = document.querySelectorAll('.hot');
+  hots.forEach(function (h) {
+    h.setAttribute('tabindex', '0');
+    h.setAttribute('role', 'button');
+    function show() {
+      hots.forEach(function (o) { o.classList.remove('sel'); });
+      h.classList.add('sel');
+      var d = HELP[h.getAttribute('data-k')];
+      $('explain').innerHTML = '';
+      var t = document.createElement('h5'); t.textContent = d[0];
+      var p = document.createElement('p'); p.textContent = d[1];
+      $('explain').appendChild(t); $('explain').appendChild(p);
+      markDone(5);
+    }
+    h.addEventListener('click', show);
+    h.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(); } });
+  });
+
+  /* ---------- nav highlight ---------- */
+  if ('IntersectionObserver' in window) {
+    var links = document.querySelectorAll('#navLinks a');
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (!en.isIntersecting) return;
+        links.forEach(function (a) { a.classList.toggle('on', a.getAttribute('href') === '#' + en.target.id); });
+      });
+    }, { rootMargin: '-40% 0px -55% 0px' });
+    document.querySelectorAll('.stage').forEach(function (s) { io.observe(s); });
+  }
+})();
+</script>
+</body>
+</html>
