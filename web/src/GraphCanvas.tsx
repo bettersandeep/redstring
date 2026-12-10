@@ -9,6 +9,9 @@ interface Props {
   onSelectNode: (node: GraphNode) => void;
   showTimelapse: boolean;
   emptyText: string;
+  /** Graph-walking cursor overlay: ordered walked node ids so far, plus the branches inspected at the head. */
+  walkPath?: string[];
+  walkAlts?: string[];
 }
 
 interface Hover {
@@ -59,7 +62,7 @@ function lookFor(n: GraphNode): NodeLook {
 
 const HALO_TYPES = new Set(['Account', 'Entity', 'Officer']);
 
-export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelectNode, showTimelapse, emptyText }) => {
+export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelectNode, showTimelapse, emptyText, walkPath, walkAlts }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cyRef = useRef<Core | null>(null);
   const [hover, setHover] = useState<Hover | null>(null);
@@ -171,6 +174,30 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
           } as any,
         },
         {
+          selector: 'node.walk-node',
+          style: { 'border-color': '#B8291E', 'border-width': 3, 'border-style': 'solid', color: '#B8291E', 'font-weight': 700 } as any,
+        },
+        {
+          selector: 'node.walk-head',
+          style: { 'underlay-color': '#B8291E', 'underlay-opacity': 0.14, 'underlay-padding': 10, 'underlay-shape': 'ellipse' } as any,
+        },
+        {
+          selector: 'node.walk-alt',
+          style: { 'border-color': '#141615', 'border-style': 'dashed', 'border-width': 2 } as any,
+        },
+        {
+          selector: 'edge.walk-edge',
+          style: {
+            'line-color': '#B8291E',
+            'target-arrow-color': '#B8291E',
+            'line-style': 'solid',
+            width: 3.2,
+            color: '#B8291E',
+            'font-weight': 700,
+            'z-index': 10,
+          } as any,
+        },
+        {
           selector: 'edge.tl-future',
           style: { opacity: 0.1 },
         },
@@ -262,6 +289,30 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
       });
     });
   }, [currentTs, edges]);
+
+  // Walk overlay is applied in place, like the timelapse: stepping never relayouts the board.
+  const walkKey = `${(walkPath ?? []).join('\u0000')}|${(walkAlts ?? []).join('\u0000')}`;
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    const path = walkPath ?? [];
+    cy.batch(() => {
+      cy.elements().removeClass('walk-node walk-head walk-alt walk-edge');
+      if (path.length === 0) return;
+      path.forEach((id) => cy.getElementById(id).addClass('walk-node'));
+      cy.getElementById(path[path.length - 1]).addClass('walk-head');
+      (walkAlts ?? []).forEach((id) => {
+        const n = cy.getElementById(id);
+        if (!n.hasClass('walk-node')) n.addClass('walk-alt');
+      });
+      for (let i = 1; i < path.length; i++) {
+        const [u, v] = [path[i - 1], path[i]];
+        const fwd = cy.edges().filter((e) => e.data('source') === u && e.data('target') === v);
+        // Bridge legs (account -> device <- account) run against the walk direction.
+        (fwd.length ? fwd : cy.edges().filter((e) => e.data('source') === v && e.data('target') === u)).addClass('walk-edge');
+      }
+    });
+  }, [walkKey, nodes, edges]);
 
   useEffect(() => {
     if (!playing) return;
