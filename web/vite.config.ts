@@ -5,6 +5,8 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   build: {
+    // transformers.js (588 kB, one module) loads only on the first Semantic Search.
+    chunkSizeWarningLimit: 650,
     rollupOptions: {
       output: {
         manualChunks: { cytoscape: ['cytoscape'], react: ['react', 'react-dom'] },
