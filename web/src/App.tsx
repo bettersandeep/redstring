@@ -7,6 +7,7 @@ import {
   type ColumnMapping,
   type CsvPreview,
 } from './csvImport';
+import { labelsCsv, parseCaseBundle, type CaseBundle } from './caseBundle';
 import { buildEvidenceCardSvg } from './evidenceCard';
 import { GraphCanvas } from './GraphCanvas';
 import {
@@ -53,7 +54,7 @@ interface CsvModal {
   error: string | null;
 }
 
-const DATASETS: Array<{ key: Exclude<DatasetKey, 'custom'>; label: string; file: string; rl: string; labelled: boolean }> = [
+const DATASETS: Array<{ key: Exclude<DatasetKey, 'custom' | 'case'>; label: string; file: string; rl: string; labelled: boolean }> = [
   { key: 'ibm', label: 'IBM AMLworld (Banks)', file: 'mule_case.json', rl: 'mule_daily_case.rl', labelled: true },
   { key: 'paysim', label: 'PaySim (Mobile Money)', file: 'paysim_case.json', rl: 'paysim_case.rl', labelled: true },
   { key: 'elliptic', label: 'Elliptic (Real Bitcoin)', file: 'elliptic_case.json', rl: 'elliptic_case.rl', labelled: true },
@@ -61,6 +62,7 @@ const DATASETS: Array<{ key: Exclude<DatasetKey, 'custom'>; label: string; file:
 ];
 
 const LOAD_CSV = '__load_csv';
+const OPEN_CASE = '__open_case';
 const EMPTY_VIEW: View = { focus: [], flagged: [], path: [] };
 const NO_EVASION: EvasionState = { smurfed: false, extraHop: false, delayed: false, burnerDevice: false };
 const DEFAULT_PARAMS: PatternParams & { minScore: number } = {
@@ -93,8 +95,25 @@ const MODES: Array<[FinderMode, string]> = [
   ['risk', 'Auto Risk'],
 ];
 
-const datasetLabel = (key: DatasetKey, csvName: string | null) =>
-  key === 'custom' ? `Your CSV · ${csvName ?? ''}` : DATASETS.find((d) => d.key === key)!.label;
+const datasetLabel = (key: DatasetKey, fileName: string | null) =>
+  key === 'custom'
+    ? `Your CSV · ${fileName ?? ''}`
+    : key === 'case'
+      ? `Case · ${fileName ?? ''}`
+      : DATASETS.find((d) => d.key === key)!.label;
+
+const PIPELINE_CLI = [
+  ['01 Carve a capped case around a seed', 'python3 scripts/extract_case.py \\\n  --seed <ACC> --hops 3 --max-degree 200'],
+  ['02 Blind (unlabeled) daily scan', 'python3 scripts/daily_mule_scan.py \\\n  --mode blind'],
+  ['03 Reactive latency benchmark', 'python3 scripts/reactive_benchmark.py'],
+  ['04 Serve a case over MCP', 'relate serve --mcp 7475 \\\n  -d data/cases/blind_scan_case.rl'],
+] as const;
+
+const riskToPattern = (rows: AccountRiskRow[], minScore: number): PatternRow[] =>
+  rows
+    .filter((r) => r.score > 0 && r.score >= minScore)
+    .slice(0, 25)
+    .map((r) => ({ id: r.id, label: r.holder, type: 'Account', metric: String(r.score), detail: r.reasons.join(' · '), groundTruth: r.groundTruth }));
 
 function download(name: string, body: string, type: string) {
   const url = URL.createObjectURL(new Blob([body], { type }));
@@ -109,6 +128,7 @@ export function App() {
   const engineRef = useRef<RedStringEngine | null>(null);
   const [dataset, setDataset] = useState<DatasetKey>('ibm');
   const [csvSource, setCsvSource] = useState<{ name: string; rows: TxRow[]; skipped: number } | null>(null);
+  const [caseSource, setCaseSource] = useState<{ name: string; bundle: CaseBundle } | null>(null);
   const [sideTab, setSideTab] = useState<SideTab>('explore');
   const [loadingMsg, setLoadingMsg] = useState<string>('Booting @relate/relate-wasm v1.6.0…');
   const [caseMeta, setCaseMeta] = useState<any>(null);
@@ -147,9 +167,12 @@ export function App() {
   const [csvModal, setCsvModal] = useState<CsvModal | null>(null);
   const [dragOver, setDragOver] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const caseInputRef = useRef<HTMLInputElement | null>(null);
 
   const meta = DATASETS.find((d) => d.key === dataset);
-  const hasFlow = dataset !== 'icij';
+  const hasFlow = dataset !== 'icij' && !(dataset === 'case' && caseSource?.bundle.kind === 'icij');
+  const sourceName = dataset === 'case' ? caseSource?.name ?? null : csvSource?.name ?? null;
+  const feedbackCount = Object.keys(feedback).length;
 
   function closeGuide() {
     localStorage.setItem('redstring-guide-seen', '1');
@@ -172,8 +195,10 @@ export function App() {
     setCustomCypher(run.cypher);
   }
 
-  async function bootDataset(key: DatasetKey, csv?: { name: string; rows: TxRow[] }) {
-    setLoadingMsg(`Loading ${csv ? csv.name : datasetLabel(key, null)} into RelateDB WASM…`);
+  async function bootDataset(key: DatasetKey) {
+    const csv = key === 'custom' ? csvSource : null;
+    const caseFile = key === 'case' ? caseSource : null;
+    setLoadingMsg(`Loading ${csv?.name ?? caseFile?.name ?? datasetLabel(key, null)} into RelateDB WASM…`);
     setSelectedNode(null);
     setFrozenId(null);
     setFreezeMetrics(null);
@@ -210,10 +235,10 @@ export function App() {
       }
       setCandidates(computeNameCandidates(Array.from(holders, ([id, name]) => ({ id, name }))));
     } else {
-      const d = DATASETS.find((x) => x.key === key)!;
-      const bundle = await (await fetch(`data/${d.file}`)).json();
-      setCaseMeta(bundle.meta);
-      if (key === 'icij') {
+      const d = DATASETS.find((x) => x.key === key);
+      const bundle: any = caseFile ? caseFile.bundle.data : await (await fetch(`data/${d!.file}`)).json();
+      setCaseMeta(bundle.meta ?? { title: `Case file: ${caseFile?.name}` });
+      if (key === 'icij' || caseFile?.bundle.kind === 'icij') {
         setLoadStats(engine.loadIcijBundle(bundle));
         setCandidates(
           computeNameCandidates(
@@ -231,13 +256,13 @@ export function App() {
   }
 
   useEffect(() => {
-    if (dataset === 'custom' && !csvSource) return;
+    if ((dataset === 'custom' && !csvSource) || (dataset === 'case' && !caseSource)) return;
     setLoadError(null);
-    bootDataset(dataset, dataset === 'custom' ? csvSource! : undefined).catch((err) => {
+    bootDataset(dataset).catch((err) => {
       setLoadingMsg('');
       setLoadError(`Load failed: ${err instanceof Error ? err.message : String(err)}`);
     });
-  }, [dataset, csvSource]);
+  }, [dataset, csvSource, caseSource]);
 
   /** Render a view; returns how many nodes are now on the board. */
   function showView(view: View, freezeTarget: string | null = frozenId): number {
@@ -372,10 +397,7 @@ export function App() {
       const res = engine.computeAutoRiskScores();
       setRiskRows(res.rows);
       record(res.run);
-      rows = res.rows
-        .filter((r) => r.score > 0 && r.score >= params.minScore)
-        .slice(0, 25)
-        .map((r) => ({ id: r.id, label: r.holder, type: 'Account', metric: String(r.score), detail: r.reasons.join(' · '), groundTruth: r.groundTruth }));
+      rows = riskToPattern(res.rows, params.minScore);
     } else {
       const res = engine.findPattern(finderMode, params);
       record(res.run);
@@ -434,7 +456,8 @@ export function App() {
       if (status === 'CONFIRMED_MULE') {
         raisedNote = ` ${raised.length} neighbor${raised.length === 1 ? '' : 's'} got a higher risk score${raised.length ? `: ${raised.slice(0, 4).map((r) => r.id).join(', ')}${raised.length > 4 ? '…' : ''}` : '.'}`;
       }
-      if (finderMode === 'risk' && finderArmed) runFinder();
+      // Refresh the list in place; the board and the open dossier stay put.
+      if (finderMode === 'risk' && finderArmed) setPatternRows(riskToPattern(rows, params.minScore));
     }
     setFeedbackNote(
       status === 'CONFIRMED_MULE'
@@ -544,6 +567,22 @@ export function App() {
     setCsvModal(null);
   }
 
+  async function handleCaseFile(file: File | undefined) {
+    if (!file) return;
+    try {
+      const bundle = parseCaseBundle(await file.text());
+      setCaseSource({ name: file.name, bundle });
+      setDataset('case');
+      setSideTab('explore');
+    } catch (err) {
+      setLoadError(`Cannot open ${file.name}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  function handleExportLabels() {
+    download('redstring-labels.csv', labelsCsv(feedback, new Date().toISOString()), 'text/csv;charset=utf-8');
+  }
+
   function handleRunCustomCypher() {
     const engine = engineRef.current;
     if (!engine || !customCypher.trim()) return;
@@ -573,7 +612,9 @@ export function App() {
       `- **Execution Time:** ${lastRun?.elapsedMs ?? 0} ms | **Rows:** ${lastRun?.rows.length ?? 0}`,
       ``,
       `## Escalation Checklist`,
-      meta ? `- [ ] Attach single-file RelateDB store (\`data/cases/${meta.rl}\`)` : `- [ ] Attach the source CSV (\`${csvSource?.name}\`)`,
+      meta
+        ? `- [ ] Attach single-file RelateDB store (\`data/cases/${meta.rl}\`)`
+        : `- [ ] Attach the source ${dataset === 'case' ? 'case bundle' : 'CSV'} (\`${sourceName}\`)`,
       `- [ ] Escalate confirmed mule ring to MHA (I4C / CFCFRMS), RBI, or Cyber Police`,
     ]
       .filter(Boolean)
@@ -624,6 +665,7 @@ export function App() {
             disabled={Boolean(loadingMsg)}
             onChange={(e) => {
               if (e.target.value === LOAD_CSV) setCsvModal({ name: '', csv: null, mapping: { source: -1, target: -1, amount: -1, ts: -1 }, error: null });
+              else if (e.target.value === OPEN_CASE) caseInputRef.current?.click();
               else setDataset(e.target.value as DatasetKey);
             }}
           >
@@ -633,8 +675,20 @@ export function App() {
               </option>
             ))}
             {csvSource && <option value="custom">{datasetLabel('custom', csvSource.name)}</option>}
+            {caseSource && <option value="case">{datasetLabel('case', caseSource.name)}</option>}
             <option value={LOAD_CSV}>Load Your Own CSV…</option>
+            <option value={OPEN_CASE}>Open Case File (.json)…</option>
           </select>
+          <input
+            ref={caseInputRef}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={(e) => {
+              void handleCaseFile(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
         </label>
 
         <div className="topbar-actions">
@@ -854,7 +908,9 @@ export function App() {
                   <p className="note">
                     {dataset === 'custom'
                       ? `${csvSource?.name}: parsed in this tab, 0 network bytes.${csvSource?.skipped ? ` ${csvSource.skipped} unusable rows skipped.` : ''}`
-                      : caseMeta?.synthetic_infra_note ?? caseMeta?.source ?? caseMeta?.title}
+                      : dataset === 'case'
+                        ? `${caseSource?.name}: ${caseMeta?.title ?? 'case bundle'}. Parsed in this tab, 0 network bytes.`
+                        : caseMeta?.synthetic_infra_note ?? caseMeta?.source ?? caseMeta?.title}
                   </p>
                 </section>
               </>
@@ -990,29 +1046,63 @@ export function App() {
             {sideTab === 'pipeline' && (
               <>
                 <section className="section">
-                  <div className="section-label">Proactive Daily Watchdog</div>
+                  <div className="section-label">
+                    Architecture <span className="aside">110M txns / month</span>
+                  </div>
                   <p className="prose">
-                    Production transactions live in <strong>GB-scale Parquet lakes</strong>. A nightly job scans Parquet with{' '}
-                    <strong>DuckDB</strong>, writes a portable <strong>RelateDB .rl</strong> case file, stamps{' '}
-                    <span className="mono">(:Judgment)</span> alerts, and outputs a Markdown digest for escalation.
+                    The browser never holds the full ledger. The <strong>warehouse</strong> triages at scale, carves a small case,
+                    and RedString investigates it <strong>locally</strong>. Analyst decisions flow back to SQL.
                   </p>
                   <div className="figures">
-                    <Figure value="4.15M" label="Parquet rows scanned" />
-                    <Figure value="444 ms" label="DuckDB scan time" />
-                    <Figure value="14" label="Proactive alerts" />
-                    <Figure value="728 KB" label="Portable .rl file" />
+                    <Figure value="4.15M+" label="Rows per scan (~1.1 days)" />
+                    <Figure value="<450 ms" label="DuckDB triage scan" />
+                    <Figure value="3 hops" label="Case radius around a seed" />
+                    <Figure value="≤200" label="Supernode degree cap" />
                   </div>
                 </section>
 
                 <section className="section">
-                  <div className="section-label">Run Locally or via GitHub Actions</div>
+                  <div className="section-label">Scale Boundary</div>
+                  <dl className="overview-list">
+                    <dt>01</dt>
+                    <dd>Warehouse / DuckDB scans Parquet with label-free SQL triage.</dd>
+                    <dt>02</dt>
+                    <dd>
+                      <span className="mono">extract_case.py</span> carves a supernode-capped <span className="mono">.rl</span> +{' '}
+                      <span className="mono">.json</span> case.
+                    </dd>
+                    <dt>03</dt>
+                    <dd>
+                      <em>Open Case File (.json)</em> loads it into RelateDB WASM in this tab.
+                    </dd>
+                    <dt>04</dt>
+                    <dd>
+                      <em>Export Labels (.csv)</em> sends analyst decisions back to SQL whitelists and ML training.
+                    </dd>
+                  </dl>
+                  {typeof caseMeta?.duckdb_scan_ms === 'number' && (
+                    <p className="note">
+                      This case: <span className="mono">{Number(caseMeta.rows_in_window ?? 0).toLocaleString()}</span> rows in window,
+                      DuckDB <span className="mono">{caseMeta.duckdb_scan_ms}{'\u00a0'}ms</span>,{' '}
+                      <span className="mono">{caseMeta.account_count ?? '?'}</span> accounts carved.
+                    </p>
+                  )}
+                  <p className="note">
+                    Blind evaluation results are in <span className="mono">data/cases/blind_digest.md</span>. No accuracy claim is
+                    made here.
+                  </p>
+                </section>
+
+                <section className="section">
+                  <div className="section-label">Run Locally</div>
                   <pre className="code-block">
-                    <span className="c"># 01 Daily scan (Parquet to .rl + SAR digest)</span>
-                    {`\npython3 scripts/daily_mule_scan.py \\\n  --parquet data/raw/ibm_hi_small_0.parquet\n\n`}
-                    <span className="c"># 02 Query the generated .rl file</span>
-                    {`\nrelate -d data/cases/mule_daily_case.rl \\\n  "MATCH (j:Judgment)-[:DECIDED]->(a) RETURN a.id, j.status"\n\n`}
-                    <span className="c"># 03 Expose the case to Claude/Cursor over MCP</span>
-                    {`\nrelate serve --database data/cases/mule_daily_case.rl --mcp 7475`}
+                    {PIPELINE_CLI.map(([title, cmd], i) => (
+                      <React.Fragment key={cmd}>
+                        {i > 0 && '\n\n'}
+                        <span className="c"># {title}</span>
+                        {`\n${cmd}`}
+                      </React.Fragment>
+                    ))}
                   </pre>
                 </section>
               </>
@@ -1024,7 +1114,7 @@ export function App() {
         <main className="center-col">
           <div className="canvas-toolbar">
             <div className="canvas-title">
-              <span className="canvas-kicker">{datasetLabel(dataset, csvSource?.name ?? null).toUpperCase()}</span>
+              <span className="canvas-kicker">{datasetLabel(dataset, sourceName).toUpperCase()}</span>
               <span className="canvas-headline">{loadError || loadingMsg || lastRun?.label || 'Investigation Board'}</span>
             </div>
             {lastRun && !loadingMsg && (
@@ -1196,6 +1286,22 @@ export function App() {
                 </section>
               )}
             </>
+          )}
+
+          {feedbackCount > 0 && (
+            <section className="section">
+              <div className="section-label">
+                Analyst Labels <span className="aside">feeds SQL / ML</span>
+              </div>
+              <p className="note">
+                <span className="mono">{Object.values(feedback).filter((s) => s === 'CONFIRMED_MULE').length}</span> confirmed ·{' '}
+                <span className="mono">{Object.values(feedback).filter((s) => s === 'WHITELISTED_BENIGN').length}</span> whitelisted.
+                Join on <span className="mono">account_id</span> in DuckDB or your warehouse.
+              </p>
+              <button className="btn btn-block" onClick={handleExportLabels} title="Download redstring-labels.csv">
+                Export Labels (.csv)
+              </button>
+            </section>
           )}
 
           <section className="section">
