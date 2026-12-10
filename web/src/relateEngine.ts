@@ -333,7 +333,8 @@ export class RedStringEngine {
            account_age_days: r.account_age_days,
            is_laundering_gt: r.is_laundering_ground_truth,
            total_in: r.total_in,
-           total_out: r.total_out
+           total_out: r.total_out,
+           synthetic: coalesce(r.synthetic, false)
          })`,
         { rows: accounts.slice(i, i + 500) },
       );
@@ -364,7 +365,8 @@ export class RedStringEngine {
            payment_format: r.payment_format,
            ts: r.ts,
            ts_str: r.ts_str,
-           is_laundering: r.is_laundering
+           is_laundering: r.is_laundering,
+           synthetic: coalesce(r.synthetic, false)
          }]->(b)`,
         { rows: txs.slice(i, i + 300) },
       );
@@ -553,6 +555,17 @@ RETURN removed`,
     });
   }
 
+  /** Ids of accounts the generator planted (`synthetic: true`), never real dataset rows. */
+  plantedIds(): Set<string> {
+    const r = this.run('Planted Calibration Accounts', `MATCH (a:Account {synthetic: true}) RETURN a.id AS id`);
+    return new Set(r.rows.map((row) => String(row.id)));
+  }
+
+  applyEvasionMutation(key: EvasionMutation): QueryRun {
+    const [label, cypher] = EVASION_MUTATIONS[key];
+    return this.run(label, cypher);
+  }
+
   /** Bounded 1..3 hop downstream reach + direct transfers through the target. */
   freezeBlast(tid: string): { run: QueryRun; blast: FreezeBlast } {
     const run = this.run(
@@ -678,7 +691,7 @@ RETURN [n IN nodes(p) | n.id] AS ids, length(p) AS hops`,
   }
 
   /** Threshold-driven structural search. Every threshold is a query parameter, none is hard-coded. */
-  findPattern(mode: PatternMode, p: PatternParams): { run: QueryRun; rows: PatternRow[] } {
+  findPattern(mode: PatternMode, p: PatternParams, timed = true): { run: QueryRun; rows: PatternRow[] } {
     const F = this.flow;
     const head = `RETURN a.id AS id, labels(a)[0] AS type, coalesce(a.holder_name, a.name, a.id) AS label,
        coalesce(a.is_laundering_gt, false) AS gt`;
@@ -687,7 +700,7 @@ RETURN [n IN nodes(p) | n.id] AS ids, length(p) AS hops`,
     let params: Record<string, unknown>;
     let fmt: (r: Record<string, unknown>) => [metric: string, detail: string];
     if (mode === 'passthrough') {
-      title = `Pass-Through ≥ ${p.minPassPct}%, ≤ ${p.maxDelayMin} min`;
+      title = timed ? `Pass-Through ≥ ${p.minPassPct}%, ≤ ${p.maxDelayMin} min` : `Pass-Through ≥ ${p.minPassPct}%`;
       params = { minRatio: p.minPassPct / 100, maxDelay: p.maxDelayMin * 60 };
       cypher = `MATCH (s)-[i${F}]->(a)-[o${F}]->(d)
 WHERE NOT s:Judgment AND NOT a:Judgment AND s.id <> d.id
@@ -701,7 +714,8 @@ WITH a, relays, fastest, total_in, total_out, toFloat(total_out) / total_in AS r
 WHERE ratio >= $minRatio AND ratio <= 1.1
 ${head}, relays, fastest, round(ratio * 100) AS pct
 ORDER BY relays DESC, ratio DESC LIMIT 25`;
-      fmt = (r) => [`${num(r.pct)}%`, `${num(r.relays)} relay${num(r.relays) === 1 ? '' : 's'} · fastest ${Math.round(num(r.fastest) / 60)} min`];
+      const relays = (r: Record<string, unknown>) => `${num(r.relays)} relay${num(r.relays) === 1 ? '' : 's'}`;
+      fmt = (r) => [`${num(r.pct)}%`, timed ? `${relays(r)} · fastest ${Math.round(num(r.fastest) / 60)} min` : relays(r)];
     } else if (mode === 'hubs') {
       title = `Hubs ≥ ${p.minConnections} Connections`;
       params = { minConn: p.minConnections };
@@ -716,7 +730,7 @@ ORDER BY degree DESC, a.id LIMIT 25`;
     } else {
       // Quantifier bounds cannot be parameters, so the slider value is clamped to an int literal.
       const hops = Math.min(5, Math.max(2, Math.round(p.maxLoopHops)));
-      title = `Cycles ≤ ${hops} Hops, ≤ ${p.loopWindowMin} min`;
+      title = timed ? `Cycles ≤ ${hops} Hops, ≤ ${p.loopWindowMin} min` : `Cycles ≤ ${hops} Hops`;
       params = { window: p.loopWindowMin * 60 };
       cypher = `MATCH p = (a)-[${F}]->{2,${hops}}(a)
 WHERE NOT a:Judgment
@@ -727,7 +741,7 @@ WHERE span <= $window
 WITH a, count(*) AS loops, min(hops) AS shortest, min(span) AS tightest
 ${head}, loops, shortest, tightest
 ORDER BY loops DESC, a.id LIMIT 25`;
-      fmt = (r) => [String(num(r.loops)), `shortest ${num(r.shortest)} hops · within ${Math.round(num(r.tightest) / 60)} min`];
+      fmt = (r) => [String(num(r.loops)), `shortest ${num(r.shortest)} hops${timed ? ` · within ${Math.round(num(r.tightest) / 60)} min` : ''}`];
     }
     const run = this.run(title, cypher, params);
     return {
@@ -858,10 +872,12 @@ ORDER BY loops DESC, a.id LIMIT 25`;
       const ts = e.ts == null ? undefined : num(e.ts);
       const c: Sink = { toId: id, toLabel: id, edgeType: 'SENT', score: 0, reasons: [], amount, ts };
       if (e.ts_str != null) c.tsStr = String(e.ts_str);
-      const forward = tIn === undefined || (ts !== undefined && ts >= tIn);
+      // Elliptic has no per-edge time: follow the flow, but never claim a time rule fired.
+      const timed = ts !== undefined;
+      const forward = !timed || tIn === undefined || ts >= tIn;
       if (forward) {
         c.score += 40;
-        c.reasons.push('+40 forward-in-time');
+        c.reasons.push(timed ? '+40 forward-in-time' : '+40 onward flow (no timestamps)');
       }
       if (tIn !== undefined && ts !== undefined && ts >= tIn) {
         c.dwellSec = ts - tIn;
@@ -1007,12 +1023,18 @@ function summarizeWalk(w: WalkResult): string {
   return `Walk from ${w.seedId} took ${walked.length} hop${walked.length === 1 ? '' : 's'} on ${w.mode} rules: ${w.seedId} → ${legs.join(' → ')}. Stopped with ${stop} because ${why}. ${inspected} other branch${inspected === 1 ? ' was' : 'es were'} inspected${skipped ? `, ${skipped} skipped as supernode or benign` : ''}.`;
 }
 
-const PASSTHROUGH_MATCH = `MATCH (v:Account)-[t1:SENT]->(m1:Account)-[t2:SENT]->(m2:Account)-[t3:SENT]->(c:Account)
-WHERE v.id <> m1.id AND m1.id <> m2.id AND m2.id <> c.id AND v.id <> c.id
-  AND t2.ts >= t1.ts AND (t2.ts - t1.ts) <= 3600
-  AND t3.ts >= t2.ts AND (t3.ts - t2.ts) <= 3600
-  AND t2.amount >= t1.amount * 0.70 AND t2.amount <= t1.amount * 1.05
-  AND t3.amount >= t2.amount * 0.70 AND t3.amount <= t2.amount * 1.05`;
+/**
+ * Pass-through mules, aggregated per account: from its first inflow, the money it received and sent on inside
+ * 60 minutes, with outflow 70-105% of inflow. Fan-in and splits count, so no single edge has to fit the band.
+ */
+const PASSTHROUGH_MULES = `MATCH (:Account)-[i:SENT]->(m:Account)
+WITH m, min(i.ts) AS t0
+MATCH (:Account)-[i:SENT]->(m) WHERE i.ts <= t0 + 3600
+WITH m, t0, sum(i.amount) AS total_in
+MATCH (m)-[o:SENT]->(:Account) WHERE o.ts >= t0 AND o.ts <= t0 + 3600
+WITH m, total_in, sum(o.amount) AS total_out
+WHERE total_out >= total_in * 0.70 AND total_out <= total_in * 1.05
+WITH collect(m.id) AS mules`;
 
 const SMURF_MATCH = `MATCH (src:Account)-[inTx:SENT]->(hub:Account)-[outTx:SENT]->(dst:Account)
 WHERE src.id <> dst.id AND outTx.ts >= inTx.ts AND (outTx.ts - inTx.ts) <= 7200
@@ -1027,6 +1049,50 @@ WHERE a.id < b.id AND a.id < c.id AND a.id < d.id
   AND (t4.ts - t1.ts) <= 14400`;
 
 const RING = `STARTS WITH 'MULE-'`;
+
+export type EvasionMutation = 'smurfed' | 'extraHop' | 'delayed' | 'burnerDevice';
+
+/** Cypher writes that attack the planted MULE-* ring in the Evasion Lab. */
+const EVASION_MUTATIONS: Record<EvasionMutation, [label: string, cypher: string]> = {
+  // Split $9,400 transfer into 4 sub-threshold $2,350 smurf transfers
+  smurfed: [
+    'Evasion Mutation: Split Into Smurfs',
+    `MATCH (h:Account {id: 'MULE-HUB1'})-[t:SENT {tx_id: 'TX-RING-005'}]->(m:Account {id: 'MULE-L2A'})
+     DELETE t
+     WITH h, m
+     UNWIND [1, 2, 3, 4] AS i
+     CREATE (h)-[:SENT {tx_id: 'SMURF-' + toString(i), amount: 2350.0, currency: 'USD', payment_format: 'IMPS', ts: 1662020100 + i * 60, ts_str: '2022/09/01 08:16', is_laundering: true, synthetic: true}]->(m)
+     RETURN count(*) AS smurf_txs_created`,
+  ],
+  // Insert a fresh intermediate mule account between MULE-L2A and MULE-L3
+  extraHop: [
+    'Evasion Mutation: Add Extra Mule Hop',
+    `MATCH (a:Account {id: 'MULE-L2A'})-[t:SENT]->(b:Account {id: 'MULE-L3'})
+     DELETE t
+     CREATE (m:Account {id: 'MULE-GHOST', bank_id: 77, holder_name: 'R. K. Sharma', account_age_days: 6, is_laundering_gt: true, total_in: 9120.0, total_out: 8950.0, synthetic: true})
+     CREATE (a)-[:SENT {tx_id: 'GHOST-1', amount: 9120.0, currency: 'USD', payment_format: 'UPI', ts: 1662020580, ts_str: '2022/09/01 08:23', is_laundering: true, synthetic: true}]->(m)
+     CREATE (m)-[:SENT {tx_id: 'GHOST-2', amount: 8950.0, currency: 'USD', payment_format: 'IMPS', ts: 1662020820, ts_str: '2022/09/01 08:27', is_laundering: true, synthetic: true}]->(b)
+     RETURN m.id AS inserted_mule`,
+  ],
+  // Mules sit on the hub deposit for 45 min (2700s): shift every downstream ring hop
+  delayed: [
+    'Evasion Mutation: Add 45-Min Delay',
+    `MATCH (a:Account)-[t:SENT]->(:Account)
+     WHERE a.id STARTS WITH 'MULE-' AND t.ts >= 1662020500
+     SET t.ts = t.ts + 2700
+     RETURN count(t) AS delayed_hops`,
+  ],
+  // Detach MULE-L2B from DEV-HERDER-01 onto a fresh burner device
+  burnerDevice: [
+    'Evasion Mutation: Swap to Burner Device',
+    `MATCH (a:Account {id: 'MULE-L2B'})-[r:USED_DEVICE]->(:Device {id: 'DEV-HERDER-01'})
+     DELETE r
+     CREATE (d:Device {id: 'DEV-BURNER-99', os: 'Android 14', model: 'Burner X', synthetic: true})
+     CREATE (a)-[:USED_DEVICE {synthetic: true}]->(d)
+     RETURN d.id AS burner_device`,
+  ],
+};
+
 
 /** Ring-scoped A/B checks. `tightCypher` is the patched rule applied by "Tighten Cypher Rule". */
 const EVASION_CHECKS: Array<{
@@ -1071,12 +1137,11 @@ RETURN count(DISTINCT m) AS hits`,
     id: 'passthrough',
     title: 'Pass-Through Chain',
     kind: 'graph',
-    note: 'Strict 3-hop, 60-min, 70–105% value band through a ring mule.',
-    cypher: `${PASSTHROUGH_MATCH}
-  AND m1.id ${RING}
-RETURN count(*) AS hits`,
-    tightNote: 'Patched: QPP -[:SENT]->{2,5} hub → off-ramp, any hop count.',
-    tightCypher: `MATCH (:Account {id: 'MULE-HUB1'})-[:SENT]->{2,5}(:Account {id: 'MULE-CASH'})
+    note: 'Chain of 3 pass-through mules: each sends on 70–105% of what it received within 60 min.',
+    cypher: `${PASSTHROUGH_MULES}
+MATCH (m1:Account)-[t1:SENT]->(m2:Account)-[t2:SENT]->(m3:Account)
+WHERE m1.id ${RING} AND m1.id IN mules AND m2.id IN mules AND m3.id IN mules
+  AND m1.id <> m3.id AND t2.ts >= t1.ts
 RETURN count(*) AS hits`,
   },
   {

@@ -94,6 +94,7 @@ It fills only when you search, trace a path, or run the Pattern Finder.
    The query runs at once with the default sliders (**Min Pass-Through ≥ 75%**, **Max Hop Delay ≤ 60 min**).
    The top matches and their neighbors appear on the board in crimson.
    The first match is `MULE-HUB1` (97%, 8 relays), part of the planted synthetic calibration ring.
+   Its row carries a **PLANTED CALIBRATION RING** tag, and planted rows are never counted as labelled illicit.
 3. Drag **Max Hop Delay** down to `≤ 15 min`.
    The list and the board re-run by themselves.
 4. Click the first result in the list.
@@ -143,7 +144,7 @@ The **Dataset** picker has 5 choices:
 |---|---|---|
 | **IBM AMLworld (Banks)** | One 24h window of the 4.15M-row IBM AMLworld `HI-Small` Parquet: 825 accounts and 855 payments, plus synthetic device and IP links and a planted mule ring (`MULE-*`). | Simulated benchmark with laundering labels. The device, IP, and name-variant links are synthetic. |
 | **PaySim (Mobile Money)** | A slice of the 6.36M-row PaySim log: 1,535 wallets and merchants and 1,092 transfers and cash-outs, built around 220 fraud transfers plus every real 2-hop chain that touches fraud. | Simulated from real mobile-money logs, with fraud labels. |
-| **Elliptic (Real Bitcoin)** | 339 real Bitcoin transactions and 263 flow links, built around illicit transactions. Each link counts as 1 (the source has no amounts). | 100% real blockchain data, with illicit / licit / unknown labels. |
+| **Elliptic (Real Bitcoin)** | 339 real Bitcoin transactions and 263 flow links, built around illicit transactions. Each link counts as 1 (the source has no amounts). The source has no timestamps either, so time sliders, time signals, and the Film Reel are off. | 100% real blockchain data, with illicit / licit / unknown labels. Names never show the label. |
 | **ICIJ Offshore (Real Shells)** | 640 nodes (486 shell entities, 118 officers, 36 intermediaries) and 600 ownership links. | 100% real public records. No fraud labels. |
 | **Load Your Own CSV…** | Opens the Column Mapper. See [section 13](#13-load-your-own-csv-column-mapper). | Your data, read only in this tab. |
 
@@ -199,8 +200,9 @@ Nothing is hard-coded.
 - Up to 25 matches, ranked, with a number on the right (pass-through %, connection count, loop count, or risk score) and a short reason line.
 - The top 10 matches and their direct neighbors go on the board.
 - Click a row to center the board on that node.
-- On labelled datasets (IBM, PaySim, Elliptic), a line reads **"Check against dataset labels (never used to search): N of M are labelled illicit."**
+- On labelled datasets (IBM, PaySim, Elliptic), a line reads **"Check against dataset labels (never used to search): N of M real rows labelled illicit."**
   The labels are only shown, never used to find matches.
+  Rows from the planted calibration ring carry a **PLANTED CALIBRATION RING** tag. They are left out of N and M and counted on their own, for example **"0 of 0 real rows labelled illicit · 7 planted calibration rows, not counted."**
   The PaySim and Elliptic slices are built around fraud, so this ratio is higher than in the full data.
 - If nothing matches, the note reads **"No node matches these thresholds. Loosen a slider."**
 
@@ -209,7 +211,7 @@ Nothing is hard-coded.
 | Signal | Points |
 |---|---:|
 | Pass-through ratio (money out is 75% to 105% of money in) | +30 |
-| Fast relay (money in, then out, within 60 min) | +25 |
+| Fast relay (money in, then out, within 60 min; never on Elliptic, which has no timestamps) | +25 |
 | Fan-in/out burst (3 or more senders or receivers) | +20 |
 | Circular flow (a 2, 3, or 4-account loop) | +25 |
 | Shared infra (shares a device or IP with another account) | +20 |
@@ -246,8 +248,8 @@ Use **Hubs** there.
 ### 8.2 Film Reel
 
 The bar above the board replays the payments on the board in time order.
-It shows on IBM, PaySim, Elliptic, and CSV data, when the board has payments.
-It does not show on ICIJ.
+It shows on IBM, PaySim, and CSV data, when the board has payments.
+It does not show on ICIJ (ownership links) or Elliptic (no timestamps).
 
 | Control | What it does |
 |---|---|
@@ -279,7 +281,7 @@ After you click a node:
 
 | Section | What it shows |
 |---|---|
-| **Dossier** | Node type, full name, and ID. A **LABELLED ILLICIT** tag shows when the dataset labels this node as illicit. |
+| **Dossier** | Node type, full name, and ID. A **LABELLED ILLICIT** tag shows when the dataset labels this node as illicit. Planted calibration accounts show **PLANTED CALIBRATION RING** instead, with a note that the label is ours. |
 | **Actions** | **Expand +1 Hop**, **Freeze / Cut Node**, **Confirm Suspicious**, **Whitelist Benign**. |
 | **Auto Risk Score** | Shows after you run **Auto Risk**: the score out of 100, the tier, and the reasons. |
 | **Freeze Impact** (1-3 hops) | **Downstream nodes cut off**, **Direct links cut**, and **Volume halted** (volume is hidden on ICIJ). |
@@ -312,6 +314,7 @@ Each row shows both names, both IDs, and the reason.
 
 Real ICIJ pairs: `BIGLAND ENTERPRISES INC. = BIGLAND ENTREPRISES INC.` (+9) and `MOSSFON NOMINEES = MOSSFON NOMINEES LIMITED` (+10).
 On IBM and CSV data, the tab lists account-holder name variants (for example `Rahul Sharma` and `R. Sharma`).
+IBM AMLworld has no names, so every IBM holder name is generated, and pairs from the planted ring carry the **PLANTED CALIBRATION RING** tag.
 If a dataset has no likely duplicates, the tab reads **No fuzzy duplicate names in this dataset.**
 
 ## 11. Evasion tab
@@ -337,20 +340,25 @@ The table scores each check after every change:
 - **Result** is **CAUGHT**, **MISSED**, or **N/A**.
   **Circular Cycle** is **N/A** on purpose, because this ring has no loop.
 
+On the clean ring every FLAT and GRAPH check is **CAUGHT**.
+Smurfing beats **Single-Tx ≥ $9,200**, and the delay beats **1-Hop < 15m Velocity**.
+The extra hop and the burner device change no result.
+Every GRAPH check stays **CAUGHT** after all 4 changes.
+**Pass-Through Chain** looks for 3 linked mules where each one sends on 70% to 105% of what it received within 60 minutes of its first inflow, summed per account, so splits and fan-in do not break it.
+
 When any check shows **MISSED**, the **Tighten Cypher Rule** button appears.
-It widens the velocity window to 2 hours, changes the amount check to a 24-hour total per counterparty, and changes the pass-through check to a `-[:SENT]->{2,5}` path of any length.
+It widens the velocity window to 2 hours and changes the amount check to a 24-hour total per counterparty.
 Changes you make after that are scored against the patched rules.
 
 ## 12. Pipeline tab
 
-A reference card for the proactive nightly scan.
+A reference card for the warehouse-to-browser pipeline.
 There are no buttons on this tab.
 
-It shows the numbers from the last demo run (**4.15M** Parquet rows scanned, **444 ms** DuckDB scan, **14** proactive alerts, **728 KB** portable `.rl` file) and 3 commands:
-
-1. Run the daily scan: Parquet to `.rl` + SAR digest.
-2. Query the generated `.rl` file.
-3. Expose the case to Claude or Cursor over MCP.
+- **Architecture:** rows scanned and DuckDB scan time for the loaded dataset (when its bundle has them), plus the `extract_case.py` case radius (3 hops) and supernode cap (200).
+- **Reactive Benchmark** (from `data/cases/reactive_benchmark.json`): ring recall for RedString against random picks at the same review budget (98.2% vs 86.8%), and precision for RedString against the unfiltered 2-hop neighbourhood (59.3% vs 50.2%).
+- **Scale Boundary:** the 4 steps from warehouse triage to analyst labels.
+- **Run Locally:** 4 commands: carve a case around a seed, run the blind daily scan, run the benchmark, and serve a case over MCP.
 
 See [section 15](#15-command-line-cli) for the full commands, including `--mode blind`.
 
@@ -426,11 +434,11 @@ Run these from the repository root.
 # Check every artifact (expect: ALL CHECKS PASSED)
 python3 scripts/verify_all.py
 
-# Nightly scan, demo mode: Parquet -> .rl case file + SAR vault + digest (needs: pip install duckdb)
+# Daily scan (manual), demo mode: Parquet -> .rl case file + SAR vault + digest (needs: pip install duckdb)
 python3 scripts/daily_mule_scan.py
 python3 scripts/daily_mule_scan.py --date 2022-09-05 --window-hours 72
 
-# Nightly scan, blind mode: labels held out until after scoring, no synthetic rings
+# Daily scan (manual), blind mode: labels held out until after scoring, no synthetic rings
 python3 scripts/daily_mule_scan.py --mode blind --out-rl data/cases/blind_scan_case.rl \
   --out-digest data/cases/blind_digest.md --out-json data/cases/blind_case.json
 
@@ -455,7 +463,8 @@ The demo scan writes `data/cases/mule_daily_case.rl`, `data/cases/daily_digest.m
 The IBM data covers 2022-09-01 to 2022-09-14.
 Use `--window-hours` 10 or more to keep the synthetic test rings.
 `scripts/slice_open_datasets.py` rebuilds the PaySim and Elliptic `.rl` files and browser bundles.
-A GitHub Actions job (`.github/workflows/daily-mule-scan.yml`) runs the scan every day at 02:00 UTC.
+The scan is a manual command, not a scheduled job, because it needs the raw IBM Parquet file, which is not in the repo.
+CI (`.github/workflows/ci.yml`) builds the web app and runs `npm run check` and `verify_all.py` on every push.
 
 ## 16. Connect an AI assistant (MCP)
 
@@ -486,6 +495,8 @@ CSV files are parsed in the browser and are never uploaded.
 Elliptic and ICIJ are 100% real public data.
 IBM AMLworld and PaySim are simulated benchmarks with fraud labels.
 The device, IP, and name-variant links in IBM AMLworld are synthetic and marked `synthetic: true`.
+So are the 13 planted calibration accounts (`MULE-*`, `CYCLE-*`) and their transfers; the app tags them **PLANTED CALIBRATION RING**.
+Elliptic has no timestamps, so RedString runs no time-based signal on it.
 
 **The board is empty. What do I do?**
 That is the normal start.
@@ -511,9 +522,9 @@ It works only on **IBM AMLworld (Banks)**, because the planted ring lives there.
 Click **Switch to IBM AMLworld**.
 
 **Why do I not see the Film Reel?**
-It shows only when the board has payments, and never on ICIJ.
+It shows only when the board has payments, and never on ICIJ or Elliptic (Elliptic has no timestamps).
 
-**Does "N of M are labelled illicit" mean precision?**
+**Does "N of M real rows labelled illicit" mean precision?**
 No.
 It is a sanity check on a slice that was built around labelled fraud.
 For an honest number, see the blind evaluation in the [README](../README.md#honest-evaluation).

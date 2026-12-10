@@ -24,6 +24,7 @@ All numbers below come from the current data bundles, `data/cases/daily_digest.m
 > This is RelateDB running as WebAssembly. No server, no API key.
 > The board starts empty. Nothing runs until I ask.
 > Pass-Through finds accounts that forward most of what they receive. Every slider is a Cypher parameter, not a hard-coded rule.
+> These rows are a calibration ring we planted, and the app tags them as planted, so they never count as a finding.
 
 **Action:** Under **02 Find Connection**, type `MULE-V01` and `MULE-CASH`, click **Trace Path**. Then click `MULE-HUB1` on the board and click **Expand +1 Hop** twice.
 
@@ -33,29 +34,29 @@ All numbers below come from the current data bundles, `data/cases/daily_digest.m
 
 ## 0:50-1:20 - Switch datasets: PaySim, then real Bitcoin
 
-**Action:** In the picker, choose **PaySim (Mobile Money)**. Click **Hubs**. Point at the result line **"12 of 25 are labelled illicit"**.
+**Action:** In the picker, choose **PaySim (Mobile Money)**. Click **Hubs**. Point at the result line **"12 of 25 real rows labelled illicit"**.
 
 **Voiceover:**
 > Same investigator, a different world: 6.36 million PaySim mobile-money rows, sliced to 1,092 transfers.
 > Hubs at 5 or more counterparties: 12 of the top 25 carry a fraud label. Labels are only shown after the search, never used by it.
 
-**Action:** Choose **Elliptic (Real Bitcoin)**. Click **Hubs**, click the top hub, click **Expand +1 Hop**. Press **PLAY** on the **Film Reel**.
+**Action:** Choose **Elliptic (Real Bitcoin)**. Click **Hubs**, click the top hub, click **Expand +1 Hop**.
 
 **Voiceover:**
 > Now 100% real Bitcoin transactions from the Elliptic dataset.
 > Here only 1 of 5 hubs is labelled illicit, and we show that number as it is.
-> The Film Reel replays the flow in time order.
+> Elliptic has no timestamps, so RedString turns off every time-based signal and the Film Reel here.
 
 ## 1:20-1:50 - Evasion Lab A/B
 
-**Action:** Click the **Evasion** tab, click **Switch to IBM AMLworld**. Click the 4 mutations in order. Keep the CAUGHT / MISSED table in frame. Click **Tighten Cypher Rule**.
+**Action:** Click the **Evasion** tab, click **Switch to IBM AMLworld**. Show the clean table: every check CAUGHT. Click the 4 mutations in order. Keep the CAUGHT / MISSED table in frame. Click **Tighten Cypher Rule**.
 
 **Voiceover:**
-> Now I play the launderer. Each button is a real Cypher write into the in-browser graph.
+> Now I play the launderer against our planted ring. Each button is a real Cypher write into the in-browser graph.
 > Split into smurfs under $9,200: the flat amount rule goes MISSED.
 > Add a 45-minute delay: the 15-minute velocity rule goes MISSED too.
-> Add a ghost mule hop and a burner phone. The graph checks still follow the money.
-> Tighten Cypher Rule patches the rules with a `-[:SENT]->{2,5}` quantified path.
+> Add a ghost mule hop and a burner phone. The graph checks still follow the money: they sum what each mule receives and sends on, so no split hides it.
+> Tighten Cypher Rule patches the 2 flat rules: a 2-hour velocity window and a 24-hour anti-structuring sum.
 
 ## 1:50-2:15 - ICIJ real shells: BIGLAND entity merge (+9 nodes)
 
@@ -84,8 +85,8 @@ relate serve --read-only --database data/cases/mule_daily_case.rl --mcp stdio
 Flash `data/cases/blind_digest.md` on the evaluation table for 2 seconds.
 
 **Voiceover:**
-> Everything is also on disk. A nightly DuckDB job scans 4.15 million Parquet rows into one portable `.rl` case.
-> One script checks 4 artifacts: the case files, the blind scan, and the Markdown Vault, where every flagged account is a readable SAR file that Relate still queries as a graph.
+> Everything is also on disk. One DuckDB command scans 4.15 million Parquet rows into one portable `.rl` case.
+> One script checks 5 artifacts: the case files, the blind scan, the extracted case, and the Markdown Vault, where every flagged account is a readable SAR file that Relate still queries as a graph.
 > Relate's built-in MCP gives Claude or Cursor read-only access, locally.
 > And we ran it blind, with labels held out: on that day, 0 of 12 HIGH flags were labelled laundering. We publish that.
 > RedString: follow the red string, not the single transaction.

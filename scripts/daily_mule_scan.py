@@ -247,6 +247,7 @@ def slice_ibm_parquet(parquet_path: str, window_start: datetime, window_hours: i
             "is_laundering_ground_truth": gt,
             "total_in": 0.0,
             "total_out": 0.0,
+            "synthetic": True,  # planted calibration ring, not an IBM AMLworld row
         }
 
     ring_txs = [
@@ -278,6 +279,7 @@ def slice_ibm_parquet(parquet_path: str, window_start: datetime, window_hours: i
             "ts": ts,
             "ts_str": datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y/%m/%d %H:%M"),
             "is_laundering": True,
+            "synthetic": True,
         })
         accounts[f]["total_out"] += amt
         accounts[t]["total_in"] += amt
@@ -352,7 +354,8 @@ def write_cypher_seed(bundle: dict, cypher_path: Path):
         lines.append(
             f"CREATE (:Account {{id: '{a['id']}', bank_id: {a['bank_id']}, holder_name: '{h}', "
             f"account_age_days: {a['account_age_days']}, is_laundering_gt: {str(a['is_laundering_ground_truth']).lower()}, "
-            f"total_in: {round(a['total_in'], 2)}, total_out: {round(a['total_out'], 2)}}});"
+            f"total_in: {round(a['total_in'], 2)}, total_out: {round(a['total_out'], 2)}"
+            f"{', synthetic: true' if a.get('synthetic') else ''}}});"
         )
     # Devices
     for d in bundle["devices"]:
@@ -370,7 +373,8 @@ def write_cypher_seed(bundle: dict, cypher_path: Path):
             f"MATCH (a:Account {{id: '{t['from_id']}'}}), (b:Account {{id: '{t['to_id']}'}}) "
             f"CREATE (a)-[:SENT {{tx_id: '{t['tx_id']}', amount: {t['amount']}, currency: '{t['currency']}', "
             f"payment_format: '{t['payment_format']}', ts: {t['ts']}, ts_str: '{t['ts_str']}', "
-            f"is_laundering: {str(t['is_laundering']).lower()}}}]->(b);"
+            f"is_laundering: {str(t['is_laundering']).lower()}"
+            f"{', synthetic: true' if t.get('synthetic') else ''}}}]->(b);"
         )
     # Infra links
     for acc_id, rel, target_id in bundle["infra_links"]:

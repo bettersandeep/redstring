@@ -2,7 +2,8 @@
 """
 Slice real PaySim Mobile Money (6.36M-row Parquet) and real Elliptic Bitcoin (203K-node CSV)
 into compact, faithful RelateDB `.rl` stores + Browser WASM JSON bundles.
-Zero synthetic rings injected, 100% authentic open-dataset slices.
+Zero synthetic rings injected. Elliptic publishes no timestamps, so its slice carries none
+(meta.has_timestamps = false) and the app turns time-based signals off for it.
 """
 
 import json
@@ -93,7 +94,7 @@ def slice_paysim(parquet_path: str):
                 accounts[acc] = {
                     "id": acc,
                     "bank_id": 1,
-                    "holder_name": f"{role} {acc[:9]}",
+                    "holder_name": f"{role} {acc}",
                     "account_age_days": 30,
                     "is_laundering_ground_truth": False,
                     "total_in": 0.0,
@@ -164,6 +165,7 @@ def slice_elliptic(raw_dir: str):
             LIMIT 350
         )
         SELECT DISTINCT txId1, txId2 FROM (SELECT * FROM e1 UNION ALL SELECT * FROM e2)
+        ORDER BY txId1, txId2
         LIMIT 650
     """).fetchall()
 
@@ -182,7 +184,6 @@ def slice_elliptic(raw_dir: str):
 
     accounts = {}
     txs = []
-    base_ts = 1564617600
     for idx, (a, b) in enumerate(edges):
         sa, sb = str(int(a)), str(int(b))
         if sa == sb:
@@ -190,11 +191,11 @@ def slice_elliptic(raw_dir: str):
         for tid in (sa, sb):
             if tid not in accounts:
                 c = cls_map.get(tid, "unknown")
-                tag = "Illicit BTC Tx" if c == "1" else ("Licit BTC Tx" if c == "2" else "Unlabeled BTC Tx")
+                # The class is ground truth only; it never goes into the display name.
                 accounts[tid] = {
                     "id": tid,
                     "bank_id": 0,
-                    "holder_name": f"{tag} #{tid[-6:]}",
+                    "holder_name": f"BTC Tx #{tid}",
                     "account_age_days": 100,
                     "is_laundering_ground_truth": c == "1",
                     "total_in": 0.0,
@@ -203,7 +204,7 @@ def slice_elliptic(raw_dir: str):
         # Bitcoin UTXO flow edge (unit flow = 1.0 BTC proxy since raw edgelist has no USD column)
         accounts[sa]["total_out"] += 1.0
         accounts[sb]["total_in"] += 1.0
-        ts = base_ts + idx * 120
+        # No ts: the Elliptic edge list has no time per edge, and an invented one would feed fake time signals.
         txs.append({
             "tx_id": f"BTC-{idx+1:05d}",
             "from_id": sa,
@@ -211,22 +212,21 @@ def slice_elliptic(raw_dir: str):
             "amount": 1.0,
             "currency": "BTC-FLOW",
             "payment_format": "Bitcoin-UTXO",
-            "ts": ts,
-            "ts_str": datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y/%m/%d %H:%M"),
             "is_laundering": accounts[sa]["is_laundering_ground_truth"] or accounts[sb]["is_laundering_ground_truth"],
         })
 
     return {
         "meta": {
             "case_id": "CASE-ELLIPTIC-BTC-001",
-            "title": "Elliptic Real Bitcoin Illicit Flow Graph (100% Real Blockchain Data)",
+            "title": "Elliptic Bitcoin Transaction Graph (Real Blockchain Data)",
             "source_parquet": "elliptic_txs_edgelist.csv + classes.csv",
             "total_parquet_rows_scanned": 234355,
             "duckdb_scan_ms": scan_ms,
             "account_count": len(accounts),
             "tx_count": len(txs),
             "ground_truth_laundering_txs": sum(1 for t in txs if t["is_laundering"]),
-            "synthetic_infra_note": "100% real Bitcoin transaction graph from Elliptic (class 1 = illicit, class 2 = licit). Edges represent UTXO output-to-input flows.",
+            "has_timestamps": False,
+            "synthetic_infra_note": "Real Bitcoin transaction graph from Elliptic (class 1 = illicit, class 2 = licit, rest unknown). Edges are UTXO output-to-input flows. Elliptic publishes no per-edge time or amount: time-based signals and the Film Reel are off, and every edge carries a 1.0 placeholder amount.",
             "generated_at": datetime.now(timezone.utc).isoformat(),
         },
         "accounts": list(accounts.values()),
@@ -252,8 +252,9 @@ def materialize_rl(bundle: dict, out_rl: Path):
         lines.append(
             f"MATCH (a:Account {{id: '{t['from_id']}'}}), (b:Account {{id: '{t['to_id']}'}}) "
             f"CREATE (a)-[:SENT {{tx_id: '{t['tx_id']}', amount: {t['amount']}, currency: '{t['currency']}', "
-            f"payment_format: '{t['payment_format']}', ts: {t['ts']}, ts_str: '{t['ts_str']}', "
-            f"is_laundering: {str(t['is_laundering']).lower()}}}]->(b);"
+            f"payment_format: '{t['payment_format']}', "
+            + (f"ts: {t['ts']}, ts_str: '{t['ts_str']}', " if "ts" in t else "")
+            + f"is_laundering: {str(t['is_laundering']).lower()}}}]->(b);"
         )
     cypher_tmp = out_rl.with_suffix(".cypher")
     cypher_tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")

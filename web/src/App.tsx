@@ -165,6 +165,8 @@ export function App() {
   const [feedback, setFeedback] = useState<Record<string, FeedbackStatus>>({});
   const [feedbackNote, setFeedbackNote] = useState<string | null>(null);
   const [riskRows, setRiskRows] = useState<AccountRiskRow[]>([]);
+  /** Accounts the generator planted (`synthetic: true`) to calibrate detectors; never counted as findings. */
+  const [planted, setPlanted] = useState<Set<string>>(new Set());
   const [walk, setWalk] = useState<WalkResult | null>(null);
   const [walkHop, setWalkHop] = useState(0);
   const [walkPlaying, setWalkPlaying] = useState(false);
@@ -196,6 +198,10 @@ export function App() {
 
   const meta = DATASETS.find((d) => d.key === dataset);
   const hasFlow = dataset !== 'icij' && !(dataset === 'case' && caseSource?.bundle.kind === 'icij');
+  /** Elliptic publishes no per-edge time, so time sliders, time signals and the Film Reel are off. */
+  const timed = caseMeta?.has_timestamps !== false;
+  /** Elliptic edges carry a 1.0 placeholder, never a money amount. */
+  const hasAmounts = hasFlow && dataset !== 'elliptic';
   const sourceName = dataset === 'case' ? caseSource?.name ?? null : csvSource?.name ?? null;
   const feedbackCount = Object.keys(feedback).length;
 
@@ -243,6 +249,7 @@ export function App() {
     setEvasionMatrix([]);
     setLastRun(null);
     setCustomCypher('');
+    setPlanted(new Set());
     viewRef.current = EMPTY_VIEW;
     setGraphNodes([]);
     setGraphEdges([]);
@@ -277,6 +284,7 @@ export function App() {
         setCandidates(computeNameCandidates((bundle.accounts as any[]).map((a) => ({ id: a.id, name: a.holder_name })), false));
         if (key === 'ibm') setEvasionMatrix(engine.evaluateEvasion(false));
       }
+      setPlanted(engine.plantedIds());
     }
     setLoadingMsg('');
   }
@@ -310,7 +318,7 @@ export function App() {
               coalesce(a.is_laundering_gt, false) AS a_gt,
               b.id AS b_id, labels(b)[0] AS b_type, coalesce(b.holder_name, b.name, b.id) AS b_label,
               coalesce(b.is_laundering_gt, false) AS b_gt,
-              type(r) AS r_type, r.amount AS amt, r.ts AS ts, r.ts_str AS ts_str,
+              type(r) AS r_type, CASE WHEN r.currency = 'BTC-FLOW' THEN null ELSE r.amount END AS amt, r.ts AS ts, r.ts_str AS ts_str,
               startNode(r).id AS s_id, endNode(r).id AS e_id
        LIMIT 600`,
       { ids: view.focus.slice(0, 120) },
@@ -427,7 +435,7 @@ export function App() {
       record(res.run);
       rows = riskToPattern(res.rows, params.minScore);
     } else {
-      const res = engine.findPattern(finderMode, params);
+      const res = engine.findPattern(finderMode, params, timed);
       record(res.run);
       rows = res.rows;
     }
@@ -574,47 +582,8 @@ export function App() {
     const engine = engineRef.current;
     if (!engine || dataset !== 'ibm') return;
     setEvasion({ ...evasion, [key]: true });
-    const MUTATIONS: Record<keyof EvasionState, [string, string]> = {
-      // Split $9,400 transfer into 4 sub-threshold $2,350 smurf transfers
-      smurfed: [
-        'Evasion Mutation: Split Into Smurfs',
-        `MATCH (h:Account {id: 'MULE-HUB1'})-[t:SENT {tx_id: 'TX-RING-005'}]->(m:Account {id: 'MULE-L2A'})
-         DELETE t
-         WITH h, m
-         UNWIND [1, 2, 3, 4] AS i
-         CREATE (h)-[:SENT {tx_id: 'SMURF-' + toString(i), amount: 2350.0, currency: 'USD', payment_format: 'IMPS', ts: 1662020100 + i * 60, ts_str: '2022/09/01 08:16', is_laundering: true}]->(m)
-         RETURN count(*) AS smurf_txs_created`,
-      ],
-      // Insert a fresh intermediate mule account between MULE-L2A and MULE-L3
-      extraHop: [
-        'Evasion Mutation: Add Extra Mule Hop',
-        `MATCH (a:Account {id: 'MULE-L2A'})-[t:SENT]->(b:Account {id: 'MULE-L3'})
-         DELETE t
-         CREATE (m:Account {id: 'MULE-GHOST', bank_id: 77, holder_name: 'R. K. Sharma', account_age_days: 6, is_laundering_gt: true, total_in: 9120.0, total_out: 8950.0})
-         CREATE (a)-[:SENT {tx_id: 'GHOST-1', amount: 9120.0, currency: 'USD', payment_format: 'UPI', ts: 1662020580, ts_str: '2022/09/01 08:23', is_laundering: true}]->(m)
-         CREATE (m)-[:SENT {tx_id: 'GHOST-2', amount: 8950.0, currency: 'USD', payment_format: 'IMPS', ts: 1662020820, ts_str: '2022/09/01 08:27', is_laundering: true}]->(b)
-         RETURN m.id AS inserted_mule`,
-      ],
-      // Mules sit on the hub deposit for 45 min (2700s): shift every downstream ring hop
-      delayed: [
-        'Evasion Mutation: Add 45-Min Delay',
-        `MATCH (a:Account)-[t:SENT]->(:Account)
-         WHERE a.id STARTS WITH 'MULE-' AND t.ts >= 1662020500
-         SET t.ts = t.ts + 2700
-         RETURN count(t) AS delayed_hops`,
-      ],
-      // Detach MULE-L2B from DEV-HERDER-01 onto a fresh burner device
-      burnerDevice: [
-        'Evasion Mutation: Swap to Burner Device',
-        `MATCH (a:Account {id: 'MULE-L2B'})-[r:USED_DEVICE]->(:Device {id: 'DEV-HERDER-01'})
-         DELETE r
-         CREATE (d:Device {id: 'DEV-BURNER-99', os: 'Android 14', model: 'Burner X', synthetic: true})
-         CREATE (a)-[:USED_DEVICE {synthetic: true}]->(d)
-         RETURN d.id AS burner_device`,
-      ],
-    };
-    const [label, cypher] = MUTATIONS[key];
-    record(engine.run(label, cypher));
+    record(engine.applyEvasionMutation(key));
+    setPlanted(engine.plantedIds());
     setEvasionMatrix(engine.evaluateEvasion(tightened));
     setWalk(null);
     showView({ focus: RING_IDS, flagged: RING_IDS, path: [] });
@@ -687,7 +656,7 @@ export function App() {
       `- **Selected Node:** ${selectedNode ? `${selectedNode.fullLabel ?? selectedNode.label} (${selectedNode.id})` : 'None'}`,
       `- **Frozen Node Simulation:** ${frozenId || 'None'}`,
       freezeMetrics
-        ? `- **Freeze Blast Radius:** ${freezeMetrics.downstreamAccounts} downstream nodes (1-3 hops), ${freezeMetrics.directTransfersCut} direct links cut${hasFlow ? `, $${freezeMetrics.volumeHalted.toLocaleString()} volume halted` : ''}`
+        ? `- **Freeze Blast Radius:** ${freezeMetrics.downstreamAccounts} downstream nodes (1-3 hops), ${freezeMetrics.directTransfersCut} direct links cut${hasAmounts ? `, $${freezeMetrics.volumeHalted.toLocaleString()} volume halted` : ''}`
         : '',
       `- **Analyst Feedback:** ${Object.entries(feedback).map(([id, s]) => `${id}=${s}`).join(', ') || 'None'}`,
       `- **Entity-Resolution Merges Applied:** ${candidates.filter((c) => c.merged).length}`,
@@ -727,7 +696,10 @@ export function App() {
   const selectedRisk = selectedNode ? riskRows.find((r) => r.id === selectedNode.id) : undefined;
   const selectedFeedback = selectedNode ? feedback[selectedNode.id] : undefined;
   const canAct = selectedNode !== null && selectedNode.type !== 'Judgment';
-  const gtCount = patternRows?.filter((r) => r.groundTruth).length ?? 0;
+  const realRows = patternRows?.filter((r) => !planted.has(r.id)) ?? [];
+  const gtCount = realRows.filter((r) => r.groundTruth).length;
+  const plantedCount = (patternRows?.length ?? 0) - realRows.length;
+  const walkPlanted = walk ? [walk.seedId, ...walk.steps.flatMap((s) => (s.chosen ? [s.chosen.toId] : []))].some((id) => planted.has(id)) : false;
   const walkTotal = walk ? walkedHops(walk) : 0;
   const walkPath = useMemo(() => (walk ? walkPathIds(walk, walkHop) : []), [walk, walkHop]);
   const walkAlts = useMemo(
@@ -854,6 +826,7 @@ export function App() {
                             <span className="row-title">{h.label}</span>
                             <span className="row-sub">
                               {h.type} · {h.id}
+                              {planted.has(h.id) && <PlantedTag />}
                             </span>
                           </span>
                         </button>
@@ -917,7 +890,7 @@ export function App() {
                       </button>
                     ))}
                   </div>
-                  {SLIDERS[finderMode].map((s) => (
+                  {SLIDERS[finderMode].filter((s) => timed || (s.key !== 'maxDelayMin' && s.key !== 'loopWindowMin')).map((s) => (
                     <label key={s.key} className="slider">
                       <span className="slider-head">
                         <span>{s.label}</span>
@@ -948,7 +921,12 @@ export function App() {
                     >
                       Find
                     </button>
-                    {finderMode === 'risk' && <span className="note">0 labels used. Signals: pass-through, fast relay, fan-in/out, loops, shared infra.</span>}
+                    {finderMode === 'risk' && (
+                      <span className="note">
+                        0 labels used. Signals: pass-through, {timed ? 'fast relay, ' : ''}fan-in/out, loops, shared infra.
+                        {!timed && ' No timestamps, so no time signal.'}
+                      </span>
+                    )}
                   </div>
 
                   {patternRows !== null && (
@@ -976,7 +954,10 @@ export function App() {
                               <span className="row-rank">{String(i + 1).padStart(2, '0')}</span>
                               <span className="row-main">
                                 <span className="row-title">{r.label}</span>
-                                <span className="row-sub">{r.id}</span>
+                                <span className="row-sub">
+                                  {r.id}
+                                  {planted.has(r.id) && <PlantedTag />}
+                                </span>
                                 {r.detail && <span className="row-reasons">{r.detail}</span>}
                               </span>
                               <span className="row-num">{r.metric}</span>
@@ -988,9 +969,17 @@ export function App() {
                         <p className="note">
                           Check against dataset labels (never used to search):{' '}
                           <span className="mono">
-                            {gtCount} of {patternRows.length}
+                            {gtCount} of {realRows.length}
                           </span>{' '}
-                          are labelled illicit.
+                          real row{realRows.length === 1 ? '' : 's'} labelled illicit
+                          {plantedCount > 0 && (
+                            <>
+                              {' · '}
+                              <span className="mono">{plantedCount}</span> planted calibration row{plantedCount === 1 ? '' : 's'}, not
+                              counted
+                            </>
+                          )}
+                          .
                         </p>
                       )}
                     </>
@@ -1026,8 +1015,9 @@ export function App() {
                 ) : (
                   <>
                     <p className="prose">
-                      Attack your own detection rules. Each click runs a real <strong>Cypher write</strong> in RelateDB WASM to mutate
-                      the mule ring. Flat rules fail. Multi-hop Cypher still catches the path.
+                      Attack your own detection rules. Each click runs a real <strong>Cypher write</strong> on the planted mule ring.
+                      Smurfing beats the amount threshold and the delay beats the velocity rule. Every graph check still catches the
+                      ring.
                     </p>
 
                     <div className="mutation-list">
@@ -1090,9 +1080,8 @@ export function App() {
                     )}
                     {tightened && (
                       <div className="callout forest">
-                        <strong>Rules tightened.</strong> Velocity widened to 2h, threshold became a 24h anti-structuring sum, and
-                        pass-through became a <span className="mono">-[:SENT]-&gt;{'{2,5}'}</span> quantified path. Further mutations
-                        are scored against the patched rules.
+                        <strong>Flat rules tightened.</strong> Velocity widened to 2h and the threshold became a 24h
+                        anti-structuring sum. Further mutations are scored against the patched rules.
                       </div>
                     )}
                   </>
@@ -1108,6 +1097,12 @@ export function App() {
                   reversible <span className="mono">[:SAME_AS]</span> edge and a <span className="mono">(:Judgment)</span> audit node,
                   so disconnected islands snap together.
                 </p>
+                {dataset === 'ibm' && (
+                  <p className="note">
+                    IBM AMLworld has no names. Every holder name here is generated, so these pairs show how a merge works, not a
+                    finding.
+                  </p>
+                )}
 
                 {candidates.length === 0 ? (
                   <p className="note">No fuzzy duplicate names in this dataset.</p>
@@ -1122,6 +1117,7 @@ export function App() {
                         </div>
                         <div className="row-sub">
                           {c.aId} · {c.bId}
+                          {(planted.has(c.aId) || planted.has(c.bId)) && <PlantedTag />}
                         </div>
                         <div className="note">{c.reason}</div>
                         {c.merged && c.unlock && <UnlockBadge unlock={c.unlock} />}
@@ -1165,13 +1161,14 @@ export function App() {
                   </div>
                   <p className="prose">
                     Start from one known laundering account, expand 2 hops forward in time, and count how much of its ring an
-                    analyst sees. Random picks with the same review budget are the baseline.
+                    analyst sees in {bench.methods.redstring.mean_accounts_to_review} accounts per case. Recall is compared with
+                    random picks at the same budget, precision with the unfiltered 2-hop neighbourhood.
                   </p>
                   <div className="figures">
-                    <Figure value={bench.methods.redstring.mean_accounts_to_review} label="Accounts to review per case" />
                     <Figure value={pct(bench.methods.redstring.recall_mean)} label="Ring recall, RedString" />
                     <Figure value={pct(bench.methods.random_budget.recall_mean)} label="Ring recall, random at same budget" />
-                    <Figure value={`${bench.methods.redstring.lift_mean}×`} label={`Precision lift over ${pct(bench.account_base_rate, 2)} base rate`} />
+                    <Figure value={pct(bench.methods.redstring.precision_mean)} label="Precision, RedString" />
+                    <Figure value={pct(bench.methods.unfiltered.precision_mean)} label="Precision, unfiltered 2-hop" />
                   </div>
                   <p className="note">
                     IBM AMLworld HI-Small is simulated. {bench.parquet_rows.toLocaleString('en-US')} rows, {bench.accounts.toLocaleString('en-US')} accounts. Labels pick seeds and
@@ -1248,7 +1245,7 @@ export function App() {
             edges={graphEdges}
             selectedId={selectedNode?.id || null}
             onSelectNode={handleSelectNode}
-            showTimelapse={hasFlow}
+            showTimelapse={hasFlow && timed}
             walkPath={walkPath}
             walkAlts={walkAlts}
             emptyText={
@@ -1326,7 +1323,9 @@ export function App() {
               <section className="section">
                 <div className="dossier-type">
                   <span className="section-label">{selectedNode.type}</span>
-                  {selectedNode.groundTruth && (
+                  {planted.has(selectedNode.id) ? (
+                    <PlantedTag flush />
+                  ) : selectedNode.groundTruth && (
                     <span className="meta t-crimson">
                       <span className="status-dot sq dot-crimson" />
                       LABELLED ILLICIT
@@ -1335,6 +1334,12 @@ export function App() {
                 </div>
                 <div className="dossier-name">{selectedNode.fullLabel ?? selectedNode.label}</div>
                 <div className="row-sub">{selectedNode.id}</div>
+                {planted.has(selectedNode.id) && (
+                  <p className="note">
+                    Planted by <span className="mono">daily_mule_scan.py</span> to calibrate the detectors. Not a dataset row, and its
+                    illicit label is ours.
+                  </p>
+                )}
               </section>
 
               {canAct && (
@@ -1379,6 +1384,11 @@ export function App() {
                   <div className="row-sub">
                     Seed {walk.seedId} · {walk.mode} rules
                   </div>
+                  {walkPlanted && (
+                    <div>
+                      <PlantedTag flush />
+                    </div>
+                  )}
                   <div className="walk-transport">
                     <span className="tl-controls">
                       <button
@@ -1512,7 +1522,7 @@ export function App() {
                     <Figure value={freezeMetrics.downstreamAccounts} label="Downstream nodes cut off" />
                     <Figure value={freezeMetrics.directTransfersCut} label="Direct links cut" />
                   </div>
-                  {hasFlow && (
+                  {hasAmounts && (
                     <div className="meta">
                       Volume halted <strong>${freezeMetrics.volumeHalted.toLocaleString()}</strong>
                     </div>
@@ -1771,6 +1781,10 @@ const TIER_TEXT: Record<AccountRiskRow['tier'], string> = {
   LOW: 't-slate',
   BENIGN: 't-forest',
 };
+
+function PlantedTag({ flush = false }: { flush?: boolean }) {
+  return <span className={`planted-tag ${flush ? 'flush' : ''}`}>PLANTED CALIBRATION RING</span>;
+}
 
 const STATUS_DOT: Record<EvasionResult['status'], string> = { caught: 'dot-forest', missed: 'dot-crimson', na: 'dot-muted' };
 const STATUS_TEXT: Record<EvasionResult['status'], string> = { caught: 't-forest', missed: 't-crimson', na: '' };
