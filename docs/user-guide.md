@@ -32,7 +32,7 @@ Everything runs inside your browser tab: no server, no login, no API key, and no
 
 | Word | Meaning |
 |---|---|
-| **Node** | A dot on the board: an account, a wallet, a Bitcoin transaction, a company, a person, or a device. |
+| **Node** | A dot on the board: an account, a wallet, a company, a person, or a device. |
 | **Link** | A line between 2 nodes: a payment, an ownership record, or a shared device. |
 | **Hop** | One step along a link. "3 hops away" means 3 links in a row. |
 | **Mule** | An account that receives stolen money and passes it on, so the trail is hard to follow. |
@@ -56,8 +56,15 @@ npm run dev
 
 Then open <http://localhost:5173/>.
 
-On your first visit, the **Start Here in 4 Clicks** card opens.
-Click **Start investigating**, click **CLOSE ×**, or press `Esc` to close it.
+On your first visit, the **Quick Guide** card opens.
+It has 3 ways in:
+
+- **Run the 60-second case** loads IBM AMLworld, applies the smurf split and the 45-min delay on the **Evasion** tab (both flat rules flip to MISSED, every graph check stays CAUGHT), selects `MULE-HUB1`, and plays **Auto-Walk** on the board hop by hop.
+- **Real data: ICIJ merge** loads ICIJ, traces `12175695` (BIGLAND ENTERPRISES INC.) to `12175731` (BIGLAND ENTREPRISES INC.) with no path, merges them with `[:SAME_AS]`, and traces again: 1 hop.
+- **Start investigating** closes the card and leaves an empty board.
+
+Each scripted step shows a short caption on the board. Click **Stop** to end the script, or **Close** to hide the last caption.
+Click **CLOSE ×** or press `Esc` to close the card.
 Click **Guide** in the top bar to open it again.
 
 ## 3. The screen at a glance
@@ -131,22 +138,24 @@ Presence in the ICIJ data does not mean wrongdoing.
 
 | Control | What it does |
 |---|---|
-| **Dataset** picker | Loads a dataset into the in-browser database. Each switch resets the board, merges, freezes, feedback, and Evasion changes. |
+| **Dataset** picker | Loads a dataset into the in-browser database. The 3 built-in datasets each keep their own saved workspace (see [section 9](#9-right-panel-dossier-and-actions)), so your merges, freezes, feedback, walk stamps, and Evasion changes come back when you return to a dataset or reload the page. |
 | Badge (`nodes · edges · ms`) | How much data is loaded and how long the load took. |
 | **How It Works** | Opens the playable explainer in a new tab. |
-| **Guide** | Opens or closes the **Start Here in 4 Clicks** card. |
+| **Guide** | Opens or closes the **Quick Guide** card. |
+| **Export Case** | Downloads the whole case as `redstring-case-<dataset>.json`, with every `(:Judgment)` and `[:SAME_AS]` merge. Open it again with **Open Case File (.json)…**, or turn it into a `.rl` with the CLI. |
 | **Seal Card** | Downloads an `.svg` case card. See [section 14](#14-save-your-work-seal-card-and-export-sar). |
 | **Export SAR** | Downloads a `.md` SAR dossier. See [section 14](#14-save-your-work-seal-card-and-export-sar). |
 
-The **Dataset** picker has 5 choices:
+The **Dataset** picker has these choices:
 
 | Choice | What loads | Real or simulated |
 |---|---|---|
 | **IBM AMLworld (Banks)** | One 24h window of the 4.15M-row IBM AMLworld `HI-Small` Parquet: 825 accounts and 855 payments, plus synthetic device and IP links and a planted mule ring (`MULE-*`). | Simulated benchmark with laundering labels. The device, IP, and name-variant links are synthetic. |
 | **PaySim (Mobile Money)** | A slice of the 6.36M-row PaySim log: 1,535 wallets and merchants and 1,092 transfers and cash-outs, built around 220 fraud transfers plus every real 2-hop chain that touches fraud. | Simulated from real mobile-money logs, with fraud labels. |
-| **Elliptic (Real Bitcoin)** | 339 real Bitcoin transactions and 263 flow links, built around illicit transactions. Each link counts as 1 (the source has no amounts). The source has no timestamps either, so time sliders, time signals, and the Film Reel are off. | 100% real blockchain data, with illicit / licit / unknown labels. Names never show the label. |
 | **ICIJ Offshore (Real Shells)** | 640 nodes (486 shell entities, 118 officers, 36 intermediaries) and 600 ownership links. | 100% real public records. No fraud labels. |
 | **Load Your Own CSV…** | Opens the Column Mapper. See [section 13](#13-load-your-own-csv-column-mapper). | Your data, read only in this tab. |
+| **Open Case File (.json)…** | Opens a case bundle, for example one from `extract_case.py`, from **Export Case**, or from an AI agent. Its `judgments` become `(:Judgment)-[:DECIDED]->(target)` nodes. | Your file, read only in this tab. |
+| **Open Sample Agent Case** | The IBM case plus 2 hand-written agent judgments that cite real paths of the planted ring. The first cited path is drawn on open. | Synthetic sample; it says so in each note. |
 
 After you load a CSV, a **Your CSV · *filename*** choice also appears in the picker.
 
@@ -157,8 +166,12 @@ The **Source** note at the bottom tells you where the loaded data comes from.
 
 ### 7.1 01 Search
 
-Type part of a name or an ID.
-Up to 8 matches show, exact ID matches first.
+Type a name or an ID.
+Search uses a Relate full-text index over ids and names, so it is fuzzy and ranked: `bigland` also finds `BIGLAND ENTREPRISES`, and `bigalnd~` still finds both spellings.
+Each word matches as a prefix or within 1-2 letters, and nodes that match more words rank higher.
+You can also type full-text syntax directly (`~`, `*`, `AND`).
+Up to 8 matches show with their relevance score; if the index finds nothing, a plain substring search runs instead.
+The **Cypher X-Ray** shows the query.
 Click a match to put that node alone at the center of the board and open its dossier.
 
 ### 7.2 02 Find Connection (Trace Path)
@@ -200,10 +213,10 @@ Nothing is hard-coded.
 - Up to 25 matches, ranked, with a number on the right (pass-through %, connection count, loop count, or risk score) and a short reason line.
 - The top 10 matches and their direct neighbors go on the board.
 - Click a row to center the board on that node.
-- On labelled datasets (IBM, PaySim, Elliptic), a line reads **"Check against dataset labels (never used to search): N of M real rows labelled illicit."**
+- On labelled datasets (IBM, PaySim), a line reads **"Check against dataset labels (never used to search): N of M real rows labelled illicit."**
   The labels are only shown, never used to find matches.
   Rows from the planted calibration ring carry a **PLANTED CALIBRATION RING** tag. They are left out of N and M and counted on their own, for example **"0 of 0 real rows labelled illicit · 7 planted calibration rows, not counted."**
-  The PaySim and Elliptic slices are built around fraud, so this ratio is higher than in the full data.
+  The PaySim slice is built around fraud, so this ratio is higher than in the full data.
 - If nothing matches, the note reads **"No node matches these thresholds. Loosen a slider."**
 
 **Auto Risk signals** (no labels used):
@@ -211,7 +224,7 @@ Nothing is hard-coded.
 | Signal | Points |
 |---|---:|
 | Pass-through ratio (money out is 75% to 105% of money in) | +30 |
-| Fast relay (money in, then out, within 60 min; never on Elliptic, which has no timestamps) | +25 |
+| Fast relay (money in, then out, within 60 min; never on a case without timestamps) | +25 |
 | Fan-in/out burst (3 or more senders or receivers) | +20 |
 | Circular flow (a 2, 3, or 4-account loop) | +25 |
 | Shared infra (shares a device or IP with another account) | +20 |
@@ -228,28 +241,33 @@ Use **Hubs** there.
 
 | Look | Meaning |
 |---|---|
-| Hollow ring | Account, wallet, or Bitcoin transaction |
+| Hollow ring | Account or wallet |
 | Solid crimson | Flagged (part of your current search, path, or pattern result) |
 | Hollow brass ring | Officer (ICIJ) |
 | Green-edged rounded square | Shell entity (ICIJ) |
 | Black hexagon | Intermediary (ICIJ) |
 | Black diamond | Device or IP subnet (IBM only, synthetic) |
+| Small black square | `(:Judgment)` audit node (analyst, rule, or walk stamp) |
+| Crimson-edged square with an `agent:` label | `(:Judgment)` written by an AI agent |
 | White ring, blue dashed edge | Frozen node |
-| Ink-black line | A link on your traced path or between 2 flagged nodes |
+| Blue-washed node, blue line | Cut off 1-3 hops downstream of the frozen node |
+| Ink-black line | A link on your traced path or between 2 flagged nodes. A traced path stays ink-black through a frozen node. |
 | Crimson line | Red string: shared device, shared IP, or a `SAME_AS` merge |
-| Pale line | Cut by a freeze |
+| Pale dashed line | A direct link of the frozen node |
+| Thick crimson line | The Auto-Walk path so far |
+| Solid ink ring with a soft halo | A branch Auto-Walk inspected but did not take |
 
 - Hover a node to see its type, full name, and ID.
 - Click a node to open its dossier on the right.
 - Drag to pan, scroll to zoom.
 - The 3 corner buttons are **Fit graph**, **Zoom in**, and **Zoom out**.
-- A legend sits in the board corner.
+- A legend sits in the board corner. It lists only what the board shows.
 
 ### 8.2 Film Reel
 
 The bar above the board replays the payments on the board in time order.
 It shows on IBM, PaySim, and CSV data, when the board has payments.
-It does not show on ICIJ (ownership links) or Elliptic (no timestamps).
+It does not show on ICIJ (ownership links) or on a case file without timestamps.
 
 | Control | What it does |
 |---|---|
@@ -285,14 +303,16 @@ After you click a node:
 | **Actions** | **Expand +1 Hop**, **Freeze / Cut Node**, **Confirm Suspicious**, **Whitelist Benign**. |
 | **Auto Risk Score** | Shows after you run **Auto Risk**: the score out of 100, the tier, and the reasons. |
 | **Freeze Impact** (1-3 hops) | **Downstream nodes cut off**, **Direct links cut**, and **Volume halted** (volume is hidden on ICIJ). |
-| **Overview** | Case title, engine mode, and privacy summary. Always visible. |
+| **Judgments** | Every `(:Judgment)` on this node: actor, status, note, and cited ids. Agent judgments (`actor` starts with `agent:`) carry an **AGENT** tag and a crimson rule. Click the cited ids to draw that path on the board. |
+| **Agent Judgments** | Before you click a node, if the case holds agent judgments, they are listed here. |
+| **Overview** | Case title, engine mode, where the store lives, and privacy summary. Always visible. |
 
 **Actions:**
 
 - **Expand +1 Hop** adds every neighbor of the selected node to the board (up to 60).
   The note says how many new nodes appeared.
   Click a new node and expand again to keep walking.
-- **Freeze / Cut Node** marks the node as frozen and fades its links.
+- **Freeze / Cut Node** marks the node as frozen, writes a `(:Judgment)` with status `FROZEN`, and tints the nodes it cuts off 1-3 hops downstream.
   Click **Unfreeze Node** to undo.
 - **Confirm Suspicious** writes a `(:Judgment)` audit node with status `CONFIRMED_MULE`.
   That node then scores 100 in Auto Risk.
@@ -418,7 +438,7 @@ HUB-77,MULE-A,9400.00,2026-12-01T08:15:00.000Z,Rahul Sharma,R. Sharma,USD,IMPS
 | **Seal Card** | `redstring-evidence-card-<dataset>.svg` | A one-page image: case, last query, node and edge count, the Cypher, query time, frozen or selected node, freeze impact, and merge count. |
 | **Export SAR** | `redstring-sar-<dataset>.md` | Case, export time, engine, last action, selected node, frozen node, freeze blast radius, analyst feedback, merge count, the last Cypher with its time and row count, and an escalation checklist. |
 
-`<dataset>` is `ibm`, `paysim`, `elliptic`, `icij`, or `custom`.
+`<dataset>` is `ibm`, `paysim`, `icij`, `custom`, or `case`.
 
 ## 15. Command line (CLI)
 
@@ -496,7 +516,6 @@ Elliptic and ICIJ are 100% real public data.
 IBM AMLworld and PaySim are simulated benchmarks with fraud labels.
 The device, IP, and name-variant links in IBM AMLworld are synthetic and marked `synthetic: true`.
 So are the 13 planted calibration accounts (`MULE-*`, `CYCLE-*`) and their transfers; the app tags them **PLANTED CALIBRATION RING**.
-Elliptic has no timestamps, so RedString runs no time-based signal on it.
 
 **The board is empty. What do I do?**
 That is the normal start.
@@ -513,16 +532,23 @@ The 2 nodes are more than 6 hops apart, or not linked at all.
 Try a **Merge** on the **Merger** tab, then trace again.
 
 **I made many changes. How do I start over?**
-Pick another dataset in the picker, then pick yours again.
-This reloads the data and removes your freezes, merges, feedback, and Evasion changes.
-On the **Evasion** tab, **Reset Clean Ring** also works.
+Click **Clear workspace** in the **Overview** section.
+This deletes the saved workspace for this dataset and reloads the clean data, without your freezes, merges, feedback, walk stamps, or Evasion changes.
+On the **Evasion** tab, **Reset Clean Ring** does the same for IBM AMLworld.
+
+**Does a reload keep my work?**
+Yes, for the 3 built-in datasets.
+Each one runs in its own Relate store in the browser's private file system (OPFS), so a reload opens the saved store instead of importing the data again.
+The **Overview** says **Workspace saved on this device**.
+If the browser cannot open OPFS, or the workspace is already open in another tab, the tab runs in memory and the **Overview** says so.
+CSV uploads and opened case files always run in memory; use **Export Case** to keep them.
 
 **Why is the Evasion tab empty?**
 It works only on **IBM AMLworld (Banks)**, because the planted ring lives there.
 Click **Switch to IBM AMLworld**.
 
 **Why do I not see the Film Reel?**
-It shows only when the board has payments, and never on ICIJ or Elliptic (Elliptic has no timestamps).
+It shows only when the board has payments with timestamps, and never on ICIJ.
 
 **Does "N of M real rows labelled illicit" mean precision?**
 No.

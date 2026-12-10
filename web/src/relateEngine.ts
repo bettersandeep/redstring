@@ -8,7 +8,7 @@ interface Envelope {
   elapsed_ms?: number;
 }
 
-export type DatasetKey = 'ibm' | 'paysim' | 'elliptic' | 'icij' | 'custom' | 'case';
+export type DatasetKey = 'ibm' | 'paysim' | 'icij' | 'custom' | 'case';
 
 export interface QueryRun {
   label: string;
@@ -26,6 +26,10 @@ export interface GraphNode {
   subtitle?: string;
   flagged?: boolean;
   frozen?: boolean;
+  /** Cut off 1-3 hops downstream of the frozen node. */
+  cutOff?: boolean;
+  /** A (:Judgment) written by an AI agent (`actor` starts with 'agent:'). */
+  agent?: boolean;
   groundTruth?: boolean;
   meta?: Record<string, unknown>;
 }
@@ -39,6 +43,7 @@ export interface GraphEdge {
   isRedString?: boolean;
   highlighted?: boolean;
   severed?: boolean;
+  cutOff?: boolean;
   ts?: number;
   tsStr?: string;
   amount?: number;
@@ -76,6 +81,8 @@ export interface EvasionResult {
 
 export interface FreezeBlast {
   downstreamAccounts: number;
+  /** Ids cut off 1-3 hops downstream of the frozen node, tinted on the board. */
+  cutOffIds: string[];
   directTransfersCut: number;
   volumeHalted: number;
 }
@@ -104,6 +111,8 @@ export interface NodeHit {
   label: string;
   type: string;
   groundTruth: boolean;
+  /** Full-text relevance; absent on the CONTAINS fallback. */
+  score?: number;
 }
 
 export type RiskTier = 'HIGH' | 'MEDIUM' | 'LOW' | 'BENIGN';
@@ -206,7 +215,7 @@ export interface WalkResult {
 
 /** Outgoing money from the cursor. */
 const WALK_SENT_CYPHER = `MATCH (a {id: $cur})-[t:SENT]->(b)
-RETURN b.id AS id, t.amount AS amount, t.currency AS cur, t.ts AS ts, t.ts_str AS ts_str, t.payment_format AS fmt
+RETURN b.id AS id, t.amount AS amount, t.ts AS ts, t.ts_str AS ts_str, t.payment_format AS fmt
 ORDER BY ts LIMIT 300`;
 
 /** Red-string bridges: a shared device / IP subnet, or an analyst [:SAME_AS] merge. */
@@ -268,6 +277,77 @@ const num = (v: unknown): number => Number(v ?? 0) || 0;
 /** Label / relationship type from bundle data, made safe to splice into Cypher. */
 const ident = (v: unknown, fallback: string): string => String(v ?? '').replace(/[^A-Za-z0-9_]/g, '_') || fallback;
 
+const SEARCH_INDEX = 'rs_search';
+
+/**
+ * Plain words become a ranked full-text query: each word as a prefix and, from 4 letters, within 1-2 edits.
+ * Relate's parser has no grouping or `+`, so words are OR-ed and nodes matching more of them rank higher.
+ * Text that already uses query syntax (~ * ? " AND OR) is passed through as typed.
+ */
+export function fulltextQuery(input: string): string {
+  const raw = input.trim();
+  if (/[~*?"]|\b(AND|OR|NOT)\b/.test(raw)) return raw;
+  return raw
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .flatMap((t) => (t.length >= 4 ? [`${t}*`, `${t}~`] : [`${t}*`]))
+    .join(' ');
+}
+
+/** Where the store lives: an OPFS store that survives a reload, or memory only. */
+export interface Workspace {
+  mode: 'opfs' | 'memory';
+  store: string | null;
+  restored: boolean;
+  note: string | null;
+}
+
+export interface WorkspaceState {
+  merges: Array<[string, string]>;
+  feedback: Array<[string, FeedbackStatus]>;
+  frozen: string | null;
+  evasion: Record<EvasionMutation, boolean>;
+}
+
+/** A (:Judgment)-[:DECIDED]->(target), in the shared case-file shape. Agents write `actor: 'agent:<name>'`. */
+export interface CaseJudgment {
+  id: string;
+  actor: string;
+  status: string;
+  note?: string | null;
+  cites?: string[];
+  target_id: string;
+  created_at?: string | null;
+  /** Extra keys from pipeline stores (e.g. detectors, run_at) are kept as properties. */
+  [extra: string]: unknown;
+}
+
+const JUDGMENT_KEYS = new Set(['id', 'actor', 'status', 'note', 'cites', 'target_id', 'created_at']);
+
+/** A judgment's extra keys as storable properties: scalars and scalar lists as-is, anything else as JSON text. */
+function extraProps(j: Record<string, unknown>): Record<string, unknown> {
+  const scalar = (v: unknown) => v === null || ['string', 'number', 'boolean'].includes(typeof v);
+  return Object.fromEntries(
+    Object.entries(j)
+      .filter(([k, v]) => !JUDGMENT_KEYS.has(k) && v !== undefined && v !== null)
+      .map(([k, v]) => [k.replace(/[^A-Za-z0-9_]/g, '_'), scalar(v) || (Array.isArray(v) && v.every(scalar)) ? v : JSON.stringify(v)]),
+  );
+}
+
+export const isAgentActor = (actor: string | null | undefined): boolean => String(actor ?? '').startsWith('agent:');
+
+const rowToJudgment = (r: Record<string, unknown>): CaseJudgment => ({
+  ...Object.fromEntries(Object.entries((r.props as Record<string, unknown> | null) ?? {}).filter(([k]) => !JUDGMENT_KEYS.has(k))),
+  id: String(r.id),
+  actor: String(r.actor ?? ''),
+  status: String(r.status ?? ''),
+  note: r.note == null ? null : String(r.note),
+  cites: ((r.cites as unknown[] | null) ?? []).map(String),
+  target_id: String(r.target_id ?? ''),
+  created_at: r.created_at == null ? null : String(r.created_at),
+});
+
 let wasmReady = false;
 
 export async function ensureWasm(): Promise<void> {
@@ -284,13 +364,94 @@ export class RedStringEngine {
   private flow = ':SENT';
 
   async initFresh(): Promise<void> {
+    await this.open(null);
+  }
+
+  /**
+   * Open the store for one dataset. `store` names an OPFS store (`opfs://<store>`, dedicated worker only);
+   * null, or an OPFS failure, falls back to an in-memory store. `clear` empties a persistent store first.
+   */
+  async open(store: string | null, clear = false): Promise<Workspace> {
     await ensureWasm();
-    if (this.db) {
-      this.db.free();
+    this.db?.free();
+    this.db = null;
+    let note: string | null = null;
+    if (store) {
+      try {
+        this.db = await RelateDb.open(`opfs://${store}`);
+      } catch (err) {
+        const why = err instanceof Error ? err.message : String(err);
+        note = /lock|access handle|NoModificationAllowed|InvalidState/i.test(why)
+          ? 'This workspace is open in another tab, so this tab runs in memory.'
+          : 'This browser cannot open an OPFS store, so this tab runs in memory.';
+      }
     }
-    this.db = new RelateDb();
+    const persistent = this.db !== null;
+    this.db ??= new RelateDb();
+    if (persistent && clear) this.db.reset();
     this.db.setStatementTimeout(4000);
-    this.flow = ':SENT';
+    const restored = persistent && num(this.run('Workspace Check', 'MATCH (n) RETURN count(n) AS n').rows[0]?.n) > 0;
+    // A restored ICIJ store has no :SENT edges; its flow filter is "any link", as loadIcijBundle sets it.
+    this.flow = !restored || num(this.run('Workspace Flow', 'MATCH ()-[t:SENT]->() WITH t LIMIT 1 RETURN count(t) AS n').rows[0]?.n) > 0 ? ':SENT' : '';
+    this.lastRun = null;
+    return { mode: persistent ? 'opfs' : 'memory', store: persistent ? store : null, restored, note };
+  }
+
+  /** Load a bundle as one transaction, so a reload never finds a half-imported store. */
+  importBundle(kind: 'mule' | 'icij', bundle: any): { loadMs: number; nodes: number; edges: number } {
+    if (!this.db) throw new Error('RelateDB not initialized');
+    this.db.begin();
+    try {
+      const stats = kind === 'icij' ? this.loadIcijBundle(bundle) : this.loadMuleBundle(bundle);
+      const judged = this.loadJudgments(bundle.judgments ?? []);
+      if (judged.skipped > 0) console.warn(`${judged.skipped} judgment(s) name a target that is not in this case; skipped.`);
+      this.db.commit();
+      return stats;
+    } catch (err) {
+      this.db.rollback();
+      throw err;
+    }
+  }
+
+  /** Read what the analyst did in a restored store, so the UI matches it. */
+  workspaceState(): WorkspaceState {
+    const row = this.run(
+      'Workspace Restore',
+      `OPTIONAL MATCH (a)-[:SAME_AS]->(b)
+WITH collect(DISTINCT [a.id, b.id]) AS merges
+OPTIONAL MATCH (f:Judgment {actor: 'analyst-feedback'})-[:DECIDED]->(fa)
+WITH merges, collect(DISTINCT [fa.id, f.status]) AS feedback
+OPTIONAL MATCH (z:Judgment {actor: 'analyst-freeze'})-[:DECIDED]->(za)
+WITH merges, feedback, head(collect(za.id)) AS frozen
+RETURN merges, feedback, frozen,
+  EXISTS { MATCH ()-[:SENT {tx_id: 'SMURF-1'}]->() } AS smurfed,
+  EXISTS { MATCH (:Account {id: 'MULE-GHOST'}) } AS extraHop,
+  EXISTS { MATCH ()-[t:SENT]->() WHERE t.evasion_delay IS NOT NULL } AS delayed,
+  EXISTS { MATCH (:Device {id: 'DEV-BURNER-99'}) } AS burnerDevice`,
+    ).rows[0] ?? {};
+    const pairs = (v: unknown) => ((v as unknown[][] | null) ?? []).filter((p) => p[0] != null).map((p) => [String(p[0]), String(p[1])] as [string, string]);
+    return {
+      merges: pairs(row.merges),
+      feedback: pairs(row.feedback) as Array<[string, FeedbackStatus]>,
+      frozen: row.frozen == null ? null : String(row.frozen),
+      evasion: {
+        smurfed: row.smurfed === true,
+        extraHop: row.extraHop === true,
+        delayed: row.delayed === true,
+        burnerDevice: row.burnerDevice === true,
+      },
+    };
+  }
+
+  /** One full-text index over every searchable label: ids and names, fuzzy and ranked. */
+  ensureSearchIndex(): QueryRun {
+    const labels = this.run('Searchable Labels', 'MATCH (n) WHERE NOT n:Judgment RETURN DISTINCT labels(n)[0] AS l').rows
+      .map((r) => ident(r.l, ''))
+      .filter(Boolean);
+    return this.run(
+      'Create Full-Text Index',
+      `CREATE FULLTEXT INDEX ${SEARCH_INDEX} IF NOT EXISTS FOR (n:${labels.join('|') || 'Account'}) ON EACH [n.id, n.name, n.holder_name]`,
+    );
   }
 
   run(label: string, cypher: string, params?: Record<string, unknown>): QueryRun {
@@ -372,12 +533,12 @@ export class RedStringEngine {
       );
     }
 
-    // Synthetic device & IP links
+    // Non-money links: synthetic device / IP links, and analyst [:SAME_AS] merges from an exported case.
     for (const [accId, rel, targetId] of infra) {
-      const label = rel === 'USED_DEVICE' ? 'Device' : 'IPSubnet';
+      const rtype = ident(rel, 'LINKED_TO');
       this.mustExecute(
-        `MATCH (a:Account {id: $accId}), (x:${label} {id: $targetId})
-         CREATE (a)-[:${ident(rel, 'LINKED_TO')} {synthetic: true}]->(x)`,
+        `MATCH (a:Account {id: $accId}), (x {id: $targetId}) WHERE NOT x:Judgment
+         CREATE (a)-[:${rtype} {synthetic: ${rtype === 'SAME_AS' ? 'false' : 'true'}}]->(x)`,
         { accId, targetId },
       );
     }
@@ -505,9 +666,10 @@ export class RedStringEngine {
       'Entity Resolution Merge (:SAME_AS)',
       `MATCH (a {id: $aId}), (b {id: $bId})
 CREATE (a)-[:SAME_AS {reason: $reason}]->(b)
-CREATE (:Judgment {id: 'MERGE-' + $aId + '-' + $bId, actor: 'analyst-entity-merger', status: 'RESOLVED_DUPLICATE'})-[:DECIDED]->(a)
+CREATE (:Judgment {id: 'MERGE-' + $aId + '-' + $bId, actor: 'analyst-entity-merger', status: 'RESOLVED_DUPLICATE',
+  note: $reason, cites: [$aId, $bId], created_at: $now})-[:DECIDED]->(a)
 RETURN a.id AS a_id, b.id AS b_id`,
-      { aId: c.aId, bId: c.bId, reason: c.reason },
+      { aId: c.aId, bId: c.bId, reason: c.reason, now: new Date().toISOString() },
     );
     const after = this.reach(c.aId, c.bId);
     this.lastRun = run;
@@ -571,10 +733,10 @@ RETURN removed`,
     const run = this.run(
       'Freeze Blast Radius (1..3 hops)',
       `MATCH (target {id: $tid})
-OPTIONAL MATCH (target)-[${this.flow}]->{1,3}(downstream) WHERE NOT downstream:Judgment
-WITH target, count(DISTINCT downstream) AS downstream_accounts
+OPTIONAL MATCH (target)-[${this.flow}]->{1,3}(downstream) WHERE NOT downstream:Judgment AND downstream <> target
+WITH target, collect(DISTINCT downstream.id) AS cut_off
 OPTIONAL MATCH (target)-[t${this.flow}]-(other) WHERE NOT other:Judgment
-RETURN downstream_accounts, count(t) AS direct_transfers_cut,
+RETURN size(cut_off) AS downstream_accounts, cut_off, count(t) AS direct_transfers_cut,
        round(coalesce(sum(t.amount), 0), 2) AS volume_halted`,
       { tid },
     );
@@ -583,6 +745,7 @@ RETURN downstream_accounts, count(t) AS direct_transfers_cut,
       run,
       blast: {
         downstreamAccounts: num(row.downstream_accounts),
+        cutOffIds: ((row.cut_off as unknown[] | null) ?? []).map(String),
         directTransfersCut: num(row.direct_transfers_cut),
         volumeHalted: num(row.volume_halted),
       },
@@ -645,15 +808,30 @@ OPTIONAL MATCH (old:Judgment {actor: 'analyst-feedback'})-[:DECIDED]->(a)
 DETACH DELETE old
 WITH DISTINCT a
 UNWIND CASE WHEN $status IS NULL THEN [] ELSE [$status] END AS s
-CREATE (:Judgment {id: 'FB-' + a.id, actor: 'analyst-feedback', status: s})-[:DECIDED]->(a)
+CREATE (:Judgment {id: 'FB-' + a.id, actor: 'analyst-feedback', status: s, created_at: $now})-[:DECIDED]->(a)
 RETURN a.id AS account_id, s AS status`,
-      { aid: accountId, status },
+      { aid: accountId, status, now: new Date().toISOString() },
     );
     if (run.error) throw new Error(run.error);
     return run;
   }
-  /** Case-insensitive id / name match over every non-audit node, top 8. */
+  /** Full-text search (fuzzy, ranked) over ids and names; falls back to CONTAINS if the index call fails or finds nothing. */
   searchNodes(query: string): NodeHit[] {
+    const lucene = fulltextQuery(query);
+    if (lucene) {
+      const ft = this.run(
+        `Full-Text Search: ${lucene}`,
+        `CALL db.index.fulltext.queryNodes('${SEARCH_INDEX}', $q) YIELD node, score
+WHERE NOT node:Judgment
+RETURN node.id AS id, labels(node)[0] AS type, coalesce(node.holder_name, node.name, node.id) AS label,
+       coalesce(node.is_laundering_gt, false) AS gt, score
+ORDER BY score DESC, id LIMIT 8`,
+        { q: lucene },
+      );
+      if (!ft.error && ft.rows.length > 0) {
+        return ft.rows.map((r) => ({ id: String(r.id), label: String(r.label), type: String(r.type), groundTruth: r.gt === true, score: num(r.score) }));
+      }
+    }
     const q = query.trim().toLowerCase();
     if (!q) return [];
     const run = this.run(
@@ -666,6 +844,111 @@ ORDER BY CASE WHEN toLower(n.id) = $q THEN 0 ELSE 1 END, n.id LIMIT 8`,
       { q },
     );
     return run.rows.map((r) => ({ id: String(r.id), label: String(r.label), type: String(r.type), groundTruth: r.gt === true }));
+  }
+
+  /** Freeze is an audited act: one (:Judgment {actor: 'analyst-freeze'}) on the frozen node; `null` unfreezes. */
+  setFreeze(id: string | null): QueryRun {
+    const run = this.run(
+      id ? 'Freeze Node (:Judgment)' : 'Unfreeze Node',
+      `OPTIONAL MATCH (old:Judgment {actor: 'analyst-freeze'})
+DETACH DELETE old
+WITH count(*) AS cleared
+UNWIND CASE WHEN $id IS NULL THEN [] ELSE [$id] END AS fid
+MATCH (n {id: fid}) WHERE NOT n:Judgment
+CREATE (j:Judgment {id: 'FREEZE-' + n.id, actor: 'analyst-freeze', status: 'FROZEN', created_at: $now})-[:DECIDED]->(n)
+RETURN j.id AS judgment_id, n.id AS frozen_id`,
+      { id, now: new Date().toISOString() },
+    );
+    if (run.error) throw new Error(run.error);
+    return run;
+  }
+
+  /** Every (:Judgment) in the case, or only those on `targetId`; agent judgments first. */
+  judgments(targetId: string | null = null): CaseJudgment[] {
+    const run = this.run(
+      targetId ? 'Judgments on Node' : 'Case Judgments',
+      `MATCH (j:Judgment)-[:DECIDED]->(t)
+WHERE $tid IS NULL OR t.id = $tid
+RETURN j.id AS id, j.actor AS actor, j.status AS status, j.note AS note, j.cites AS cites,
+       t.id AS target_id, j.created_at AS created_at, properties(j) AS props
+ORDER BY CASE WHEN j.actor STARTS WITH 'agent:' THEN 0 ELSE 1 END, j.id`,
+      { tid: targetId },
+    );
+    return run.rows.map(rowToJudgment);
+  }
+
+  /** One judgment by its id, with its target. */
+  judgment(id: string): CaseJudgment | null {
+    const row = this.run(
+      'Judgment Detail',
+      `MATCH (j:Judgment {id: $id}) OPTIONAL MATCH (j)-[:DECIDED]->(t)
+RETURN j.id AS id, j.actor AS actor, j.status AS status, j.note AS note, j.cites AS cites,
+       t.id AS target_id, j.created_at AS created_at, properties(j) AS props LIMIT 1`,
+      { id },
+    ).rows[0];
+    return row ? rowToJudgment(row) : null;
+  }
+
+  /** Write `judgments` from a case file as (:Judgment)-[:DECIDED]->(target). Targets missing from the case are skipped. */
+  loadJudgments(judgments: CaseJudgment[]): { created: number; skipped: number } {
+    if (judgments.length === 0) return { created: 0, skipped: 0 };
+    const run = this.run(
+      'Open Case: Judgments',
+      `UNWIND $rows AS r
+MATCH (t {id: r.target_id}) WHERE NOT t:Judgment
+CREATE (j:Judgment {id: r.id, actor: r.actor, status: r.status, note: r.note, cites: r.cites, created_at: r.created_at})-[:DECIDED]->(t)
+SET j += r.extra
+RETURN count(*) AS created`,
+      {
+        rows: judgments.map((j) => ({
+          id: j.id, actor: j.actor, status: j.status, target_id: j.target_id,
+          note: j.note ?? null, cites: j.cites ?? [], created_at: j.created_at ?? null, extra: extraProps(j),
+        })),
+      },
+    );
+    if (run.error) throw new Error(run.error);
+    const created = num(run.rows[0]?.created);
+    return { created, skipped: judgments.length - created };
+  }
+
+  /**
+   * The current graph as a case file in the bundle format it was opened in, plus every (:Judgment).
+   * Transaction cases put [:SAME_AS] merges in `infra_links`; ownership cases put them in `relationships`.
+   */
+  exportCase(kind: 'mule' | 'icij', meta: Record<string, unknown>): Record<string, unknown> {
+    const rows = (label: string, cypher: string) => {
+      const r = this.run(label, cypher);
+      if (r.error) throw new Error(`${label}: ${r.error}`);
+      return r.rows;
+    };
+    const exportMeta = { ...meta, exported_at: new Date().toISOString(), exported_by: 'redstring-browser' };
+    const judgments = this.judgments();
+    if (kind === 'icij') {
+      return {
+        meta: exportMeta,
+        nodes: rows('Export: Nodes', `MATCH (n) WHERE NOT n:Judgment
+RETURN n.id AS id, labels(n)[0] AS label, n.name AS name, n.jurisdiction AS jurisdiction, n.countries AS countries, n.source AS source ORDER BY id`),
+        relationships: rows('Export: Relationships', `MATCH (a)-[r]->(b) WHERE NOT a:Judgment AND NOT b:Judgment
+RETURN a.id AS from_id, b.id AS to_id, type(r) AS type ORDER BY from_id, to_id, type`),
+        judgments,
+      };
+    }
+    return {
+      meta: exportMeta,
+      accounts: rows('Export: Accounts', `MATCH (a:Account)
+RETURN a.id AS id, a.bank_id AS bank_id, a.holder_name AS holder_name, a.account_age_days AS account_age_days,
+       coalesce(a.is_laundering_gt, false) AS is_laundering_ground_truth, a.total_in AS total_in, a.total_out AS total_out,
+       coalesce(a.synthetic, false) AS synthetic ORDER BY id`),
+      transactions: rows('Export: Transactions', `MATCH (a:Account)-[t:SENT]->(b:Account)
+RETURN t.tx_id AS tx_id, a.id AS from_id, b.id AS to_id, t.amount AS amount, t.currency AS currency,
+       t.payment_format AS payment_format, t.ts AS ts, t.ts_str AS ts_str, coalesce(t.is_laundering, false) AS is_laundering,
+       coalesce(t.synthetic, false) AS synthetic ORDER BY ts, tx_id`),
+      devices: rows('Export: Devices', `MATCH (d:Device) RETURN d.id AS id, d.os AS os, d.model AS model, coalesce(d.synthetic, false) AS synthetic ORDER BY id`),
+      ips: rows('Export: IP Subnets', `MATCH (x:IPSubnet) RETURN x.cidr AS cidr, x.country AS country, x.vpn_proxy AS vpn_proxy, coalesce(x.synthetic, false) AS synthetic ORDER BY cidr`),
+      infra_links: rows('Export: Links', `MATCH (a:Account)-[r]->(x) WHERE NOT x:Judgment AND type(r) <> 'SENT'
+RETURN a.id AS a, type(r) AS rel, x.id AS x ORDER BY a, rel, x`).map((r) => [String(r.a), String(r.rel), String(r.x)]),
+      judgments,
+    };
   }
 
   /** Every 1-hop neighbor id of a node, any relationship type, audit nodes excluded. */
@@ -867,12 +1150,11 @@ ORDER BY loops DESC, a.id LIMIT 25`;
     const best = new Map<string, Sink>();
     for (const e of sent) {
       const id = String(e.id);
-      // Elliptic publishes no amounts; its slice stores a 1.0 placeholder tagged BTC-FLOW. Never cite it as money.
-      const amount = e.amount == null || e.cur === 'BTC-FLOW' ? undefined : num(e.amount);
+      const amount = e.amount == null ? undefined : num(e.amount);
       const ts = e.ts == null ? undefined : num(e.ts);
       const c: Sink = { toId: id, toLabel: id, edgeType: 'SENT', score: 0, reasons: [], amount, ts };
       if (e.ts_str != null) c.tsStr = String(e.ts_str);
-      // Elliptic has no per-edge time: follow the flow, but never claim a time rule fired.
+      // A case without per-edge time: follow the flow, but never claim a time rule fired.
       const timed = ts !== undefined;
       const forward = !timed || tIn === undefined || ts >= tIn;
       if (forward) {
@@ -975,9 +1257,10 @@ ORDER BY loops DESC, a.id LIMIT 25`;
 OPTIONAL MATCH (old:Judgment {id: 'WALK-' + $seed})
 DETACH DELETE old
 WITH DISTINCT a
-CREATE (j:Judgment {id: 'WALK-' + a.id, actor: 'graph-walking-cursor', status: 'WALK_RECORDED', hops: $hops, summary: $summary})-[:DECIDED]->(a)
+CREATE (j:Judgment {id: 'WALK-' + a.id, actor: 'graph-walking-cursor', status: 'WALK_RECORDED', hops: $hops,
+  note: $summary, cites: $path, created_at: $now})-[:DECIDED]->(a)
 RETURN j.id AS judgment_id, j.actor AS actor, j.status AS status, j.hops AS hops, a.id AS seed_id`,
-      { seed: walk.seedId, hops: walk.steps.length, summary: walk.summary },
+      { seed: walk.seedId, hops: walk.steps.length, summary: walk.summary, path: walk.visitedIds, now: new Date().toISOString() },
     );
     if (run.error) throw new Error(run.error);
     return run;
@@ -1079,7 +1362,7 @@ const EVASION_MUTATIONS: Record<EvasionMutation, [label: string, cypher: string]
     'Evasion Mutation: Add 45-Min Delay',
     `MATCH (a:Account)-[t:SENT]->(:Account)
      WHERE a.id STARTS WITH 'MULE-' AND t.ts >= 1662020500
-     SET t.ts = t.ts + 2700
+     SET t.ts = t.ts + 2700, t.evasion_delay = 2700
      RETURN count(t) AS delayed_hops`,
   ],
   // Detach MULE-L2B from DEV-HERDER-01 onto a fresh burner device

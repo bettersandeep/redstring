@@ -9,11 +9,13 @@ import {
 } from './csvImport';
 import { labelsCsv, parseCaseBundle, type CaseBundle } from './caseBundle';
 import { buildEvidenceCardSvg } from './evidenceCard';
+import { createEngineClient } from './engineClient';
 import { GraphCanvas } from './GraphCanvas';
 import {
-  RedStringEngine,
   computeNameCandidates,
+  isAgentActor,
   type AccountRiskRow,
+  type CaseJudgment,
   type DatasetKey,
   type DuplicateCandidate,
   type EvasionResult,
@@ -29,6 +31,7 @@ import {
   type QueryRun,
   type TxRow,
   type WalkResult,
+  type Workspace,
 } from './relateEngine';
 import bench from './generated/reactive_benchmark.json';
 
@@ -59,12 +62,13 @@ interface CsvModal {
 const DATASETS: Array<{ key: Exclude<DatasetKey, 'custom' | 'case'>; label: string; file: string; rl: string; labelled: boolean }> = [
   { key: 'ibm', label: 'IBM AMLworld (Banks)', file: 'mule_case.json', rl: 'mule_daily_case.rl', labelled: true },
   { key: 'paysim', label: 'PaySim (Mobile Money)', file: 'paysim_case.json', rl: 'paysim_case.rl', labelled: true },
-  { key: 'elliptic', label: 'Elliptic (Real Bitcoin)', file: 'elliptic_case.json', rl: 'elliptic_case.rl', labelled: true },
   { key: 'icij', label: 'ICIJ Offshore (Real Shells)', file: 'icij_case.json', rl: 'icij_offshore_case.rl', labelled: false },
 ];
 
 const LOAD_CSV = '__load_csv';
 const OPEN_CASE = '__open_case';
+const SAMPLE_AGENT_CASE = '__sample_agent_case';
+const DATASET_KEY = 'redstring-dataset';
 const EMPTY_VIEW: View = { focus: [], flagged: [], path: [] };
 const NO_EVASION: EvasionState = { smurfed: false, extraHop: false, delayed: false, burnerDevice: false };
 const DEFAULT_PARAMS: PatternParams & { minScore: number } = {
@@ -77,6 +81,44 @@ const DEFAULT_PARAMS: PatternParams & { minScore: number } = {
 };
 const WALK_HOPS = 5;
 const WALK_STEP_MS = 900;
+/** Dwell per scripted beat, after its engine work has finished. */
+const DEMO_BEAT_MS = 2400;
+const DEMO_HOP_MS = 1700;
+/** The ICIJ spelling pair the Merger finds: same officer, one transposed letter. */
+const BIGLAND = { a: '12175695', b: '12175731' };
+
+/** Cut a board label, marking the cut. */
+const clip = (s: string, n = 22): string => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+
+/** Stable short tag for a bundle version, so a new dataset build gets a fresh OPFS store. */
+const storeTag = (v: unknown): string => {
+  let h = 0x811c9dc5;
+  for (const ch of String(v ?? '')) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+  return h.toString(36);
+};
+
+interface Freeze {
+  id: string | null;
+  cut: Set<string>;
+}
+const NO_FREEZE: Freeze = { id: null, cut: new Set() };
+
+interface DemoCaption {
+  title: string;
+  beat: number;
+  total: number;
+  text: string;
+  running: boolean;
+}
+
+class DemoStopped extends Error {}
+
+const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
+
+const initialDataset = (): DatasetKey => {
+  const saved = localStorage.getItem(DATASET_KEY);
+  return DATASETS.some((d) => d.key === saved) ? (saved as DatasetKey) : 'ibm';
+};
 
 /** Hops that actually moved the cursor; only the final step can have no chosen edge. */
 const walkedHops = (w: WalkResult): number => w.steps.filter((s) => s.chosen).length;
@@ -146,8 +188,8 @@ function download(name: string, body: string, type: string) {
 }
 
 export function App() {
-  const engineRef = useRef<RedStringEngine | null>(null);
-  const [dataset, setDataset] = useState<DatasetKey>('ibm');
+  const engine = useMemo(createEngineClient, []);
+  const [dataset, setDataset] = useState<DatasetKey>(initialDataset);
   const [csvSource, setCsvSource] = useState<{ name: string; rows: TxRow[]; skipped: number } | null>(null);
   const [caseSource, setCaseSource] = useState<{ name: string; bundle: CaseBundle } | null>(null);
   const [sideTab, setSideTab] = useState<SideTab>('explore');
@@ -155,12 +197,14 @@ export function App() {
   const [caseMeta, setCaseMeta] = useState<any>(null);
   const [loadStats, setLoadStats] = useState<{ loadMs: number; nodes: number; edges: number } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
 
   const [graphNodes, setGraphNodes] = useState<GraphNode[]>([]);
   const [graphEdges, setGraphEdges] = useState<GraphEdge[]>([]);
   const viewRef = useRef<View>(EMPTY_VIEW);
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
   const [frozenId, setFrozenId] = useState<string | null>(null);
+  const freezeRef = useRef<Freeze>(NO_FREEZE);
   const [freezeMetrics, setFreezeMetrics] = useState<FreezeBlast | null>(null);
   const [feedback, setFeedback] = useState<Record<string, FeedbackStatus>>({});
   const [feedbackNote, setFeedbackNote] = useState<string | null>(null);
@@ -171,9 +215,15 @@ export function App() {
   const [walkHop, setWalkHop] = useState(0);
   const [walkPlaying, setWalkPlaying] = useState(false);
   const [walkNote, setWalkNote] = useState<string | null>(null);
+  /** Agent-written (:Judgment) nodes in the whole case, and every judgment on the selected node. */
+  const [agentJudgments, setAgentJudgments] = useState<CaseJudgment[]>([]);
+  const [nodeJudgments, setNodeJudgments] = useState<CaseJudgment[]>([]);
+  const [selectedJudgment, setSelectedJudgment] = useState<CaseJudgment | null>(null);
+  const [citeNote, setCiteNote] = useState<string | null>(null);
 
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<NodeHit[]>([]);
+  const searchSeq = useRef(0);
   const [pathFrom, setPathFrom] = useState('');
   const [pathTo, setPathTo] = useState('');
   const [pathMsg, setPathMsg] = useState<string | null>(null);
@@ -193,17 +243,23 @@ export function App() {
   const [guideOpen, setGuideOpen] = useState<boolean>(() => !localStorage.getItem('redstring-guide-seen'));
   const [csvModal, setCsvModal] = useState<CsvModal | null>(null);
   const [dragOver, setDragOver] = useState<boolean>(false);
+  const [demo, setDemo] = useState<DemoCaption | null>(null);
+  const demoToken = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const caseInputRef = useRef<HTMLInputElement | null>(null);
+  const bootRef = useRef<Promise<void>>(Promise.resolve());
 
   const meta = DATASETS.find((d) => d.key === dataset);
   const hasFlow = dataset !== 'icij' && !(dataset === 'case' && caseSource?.bundle.kind === 'icij');
-  /** Elliptic publishes no per-edge time, so time sliders, time signals and the Film Reel are off. */
+  /** A case without per-edge time (`meta.has_timestamps: false`) turns off time sliders, time signals and the Film Reel. */
   const timed = caseMeta?.has_timestamps !== false;
-  /** Elliptic edges carry a 1.0 placeholder, never a money amount. */
-  const hasAmounts = hasFlow && dataset !== 'elliptic';
+  const hasAmounts = hasFlow;
   const sourceName = dataset === 'case' ? caseSource?.name ?? null : csvSource?.name ?? null;
   const feedbackCount = Object.keys(feedback).length;
+
+  // Scripted beats call into the newest render, never a stale closure.
+  const latest = useRef({ candidates, evasion, tightened });
+  latest.current = { candidates, evasion, tightened };
 
   function closeGuide() {
     localStorage.setItem('redstring-guide-seen', '1');
@@ -226,12 +282,23 @@ export function App() {
     setCustomCypher(run.cypher);
   }
 
-  async function bootDataset(key: DatasetKey) {
-    const csv = key === 'custom' ? csvSource : null;
-    const caseFile = key === 'case' ? caseSource : null;
+  interface BootOpts {
+    csv?: { name: string; rows: TxRow[]; skipped: number } | null;
+    caseFile?: { name: string; bundle: CaseBundle } | null;
+    /** Empty this dataset's saved workspace and import the bundle again. */
+    clear?: boolean;
+  }
+
+  async function bootDataset(key: DatasetKey, opts: BootOpts = {}) {
+    const csv = key === 'custom' ? opts.csv ?? null : null;
+    const caseFile = key === 'case' ? opts.caseFile ?? null : null;
+    setLoadError(null);
+    setDemo((d) => (d?.running ? d : null));
     setLoadingMsg(`Loading ${csv?.name ?? caseFile?.name ?? datasetLabel(key, null)} into RelateDB WASM…`);
     setSelectedNode(null);
+    setSelectedJudgment(null);
     setFrozenId(null);
+    freezeRef.current = NO_FREEZE;
     setFreezeMetrics(null);
     setFeedback({});
     setFeedbackNote(null);
@@ -250,59 +317,97 @@ export function App() {
     setLastRun(null);
     setCustomCypher('');
     setPlanted(new Set());
+    setAgentJudgments([]);
+    setNodeJudgments([]);
+    setCiteNote(null);
+    setWorkspace(null);
     viewRef.current = EMPTY_VIEW;
     setGraphNodes([]);
     setGraphEdges([]);
 
-    engineRef.current ??= new RedStringEngine();
-    const engine = engineRef.current;
-    await engine.initFresh();
-
+    const t0 = performance.now();
+    let ws: Workspace;
+    let cands: DuplicateCandidate[];
     if (csv) {
-      setLoadStats(engine.loadTransactionRows(csv.rows));
+      ws = await engine.open(null);
+      setLoadStats(await engine.loadTransactionRows(csv.rows));
       setCaseMeta({ title: `Your CSV: ${csv.name} (${csv.rows.length} transactions)` });
       const holders = new Map<string, string>();
       for (const r of csv.rows) {
         holders.set(r.from_id, r.holder_from || r.from_id);
         holders.set(r.to_id, r.holder_to || r.to_id);
       }
-      setCandidates(computeNameCandidates(Array.from(holders, ([id, name]) => ({ id, name }))));
+      cands = computeNameCandidates(Array.from(holders, ([id, name]) => ({ id, name })));
     } else {
       const d = DATASETS.find((x) => x.key === key);
       const bundle: any = caseFile ? caseFile.bundle.data : await (await fetch(`data/${d!.file}`)).json();
+      const kind = key === 'icij' || caseFile?.bundle.kind === 'icij' ? 'icij' : 'mule';
       setCaseMeta(bundle.meta ?? { title: `Case file: ${caseFile?.name}` });
-      if (key === 'icij' || caseFile?.bundle.kind === 'icij') {
-        setLoadStats(engine.loadIcijBundle(bundle));
-        setCandidates(
-          computeNameCandidates(
-            (bundle.nodes as any[]).filter((n) => n.label === 'Officer' || n.label === 'Entity').map((n) => ({ id: n.id, name: n.name })),
-          ),
-        );
+      // One OPFS store per built-in dataset and bundle version. Opened case files and CSVs stay in memory.
+      ws = await engine.open(d ? `rs-${d.key}-${storeTag(bundle.meta?.generated_at ?? bundle.meta?.case_id)}` : null, Boolean(opts.clear));
+      if (ws.restored) {
+        const g = await engine.run('Restored Workspace Size', `MATCH (n) WHERE NOT n:Judgment WITH count(n) AS nodes
+OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS edges`);
+        setLoadStats({ loadMs: Number((performance.now() - t0).toFixed(1)), nodes: Number(g.rows[0]?.nodes ?? 0), edges: Number(g.rows[0]?.edges ?? 0) });
       } else {
-        setLoadStats(engine.loadMuleBundle(bundle));
-        // Simulated holder names collide by chance, so identical twins are never merge candidates here.
-        setCandidates(computeNameCandidates((bundle.accounts as any[]).map((a) => ({ id: a.id, name: a.holder_name })), false));
-        if (key === 'ibm') setEvasionMatrix(engine.evaluateEvasion(false));
+        setLoadStats(await engine.importBundle(kind, bundle));
       }
-      setPlanted(engine.plantedIds());
+      cands =
+        kind === 'icij'
+          ? computeNameCandidates((bundle.nodes as any[]).filter((n) => n.label === 'Officer' || n.label === 'Entity').map((n) => ({ id: n.id, name: n.name })))
+          : // Simulated holder names collide by chance, so identical twins are never merge candidates here.
+            computeNameCandidates((bundle.accounts as any[]).map((a) => ({ id: a.id, name: a.holder_name })), false);
     }
+    await engine.ensureSearchIndex();
+
+    if (ws.restored) {
+      const st = await engine.workspaceState();
+      const merged = new Set(st.merges.flatMap(([a, b]) => [`${a}|${b}`, `${b}|${a}`]));
+      cands = cands.map((c) => (merged.has(`${c.aId}|${c.bId}`) ? { ...c, merged: true } : c));
+      setFeedback(Object.fromEntries(st.feedback));
+      setEvasion(st.evasion);
+      latest.current.evasion = st.evasion;
+      if (st.frozen) {
+        const { blast } = await engine.freezeBlast(st.frozen);
+        freezeRef.current = { id: st.frozen, cut: new Set(blast.cutOffIds) };
+        setFrozenId(st.frozen);
+      }
+    }
+    setCandidates(cands);
+    latest.current.candidates = cands;
+    if (key === 'ibm') setEvasionMatrix(await engine.evaluateEvasion(false));
+    setPlanted(csv ? new Set() : await engine.plantedIds());
+    const agents = (await engine.judgments()).filter((j) => isAgentActor(j.actor));
+    setAgentJudgments(agents);
+    setWorkspace(ws);
     setLoadingMsg('');
+    // An agent's case opens on its first cited path, so the round trip is visible at once.
+    const first = agents.find((j) => (j.cites ?? []).length > 1);
+    if (first) await showCites(first);
+  }
+
+  /** The one way to change dataset; resolves when the store is ready. */
+  function switchDataset(key: DatasetKey, opts: BootOpts = {}): Promise<void> {
+    setDataset(key);
+    if (DATASETS.some((d) => d.key === key)) localStorage.setItem(DATASET_KEY, key);
+    const p = bootDataset(key, opts).catch((err) => {
+      setLoadingMsg('');
+      setLoadError(`Load failed: ${err instanceof Error ? err.message : String(err)}`);
+      throw err;
+    });
+    bootRef.current = p.catch(() => undefined);
+    return p;
   }
 
   useEffect(() => {
-    if ((dataset === 'custom' && !csvSource) || (dataset === 'case' && !caseSource)) return;
-    setLoadError(null);
-    bootDataset(dataset).catch((err) => {
-      setLoadingMsg('');
-      setLoadError(`Load failed: ${err instanceof Error ? err.message : String(err)}`);
-    });
-  }, [dataset, csvSource, caseSource]);
+    switchDataset(dataset).catch(() => undefined);
+  }, []);
 
   /** Render a view; returns how many nodes are now on the board. */
-  function showView(view: View, freezeTarget: string | null = frozenId): number {
+  async function showView(view: View, freeze: Freeze = freezeRef.current): Promise<number> {
     viewRef.current = view;
-    const engine = engineRef.current;
-    if (!engine || view.focus.length === 0) {
+    setDemo((d) => (d?.running ? d : null));
+    if (view.focus.length === 0) {
       setGraphNodes([]);
       setGraphEdges([]);
       return 0;
@@ -310,15 +415,15 @@ export function App() {
     const flagged = new Set(view.flagged);
     const pathPairs = new Set(view.path.slice(1).flatMap((id, i) => [`${view.path[i]}|${id}`, `${id}|${view.path[i]}`]));
     // ponytail: hard caps keep Cytoscape responsive; a huge hub's neighborhood is truncated past 600 links.
-    const res = engine.run(
+    const res = await engine.run(
       'Subgraph Projection',
       `UNWIND $ids AS nid
        MATCH (a {id: nid})-[r]-(b)
        RETURN a.id AS a_id, labels(a)[0] AS a_type, coalesce(a.holder_name, a.name, a.id) AS a_label,
-              coalesce(a.is_laundering_gt, false) AS a_gt,
+              coalesce(a.is_laundering_gt, false) AS a_gt, a.actor AS a_actor,
               b.id AS b_id, labels(b)[0] AS b_type, coalesce(b.holder_name, b.name, b.id) AS b_label,
-              coalesce(b.is_laundering_gt, false) AS b_gt,
-              type(r) AS r_type, CASE WHEN r.currency = 'BTC-FLOW' THEN null ELSE r.amount END AS amt, r.ts AS ts, r.ts_str AS ts_str,
+              coalesce(b.is_laundering_gt, false) AS b_gt, b.actor AS b_actor,
+              type(r) AS r_type, r.amount AS amt, r.ts AS ts, r.ts_str AS ts_str,
               startNode(r).id AS s_id, endNode(r).id AS e_id
        LIMIT 600`,
       { ids: view.focus.slice(0, 120) },
@@ -327,22 +432,26 @@ export function App() {
     const nodeMap = new Map<string, GraphNode>();
     const edgeList: GraphEdge[] = [];
     const seenEdge = new Set<string>();
-    const addNode = (id: string, type: string, label: string, gt: boolean) => {
+    const addNode = (id: string, type: string, label: string, gt: boolean, actor: unknown) => {
       if (nodeMap.has(id)) return;
+      const agent = type === 'Judgment' && isAgentActor(String(actor ?? ''));
+      const full = agent ? String(actor) : label;
       nodeMap.set(id, {
         id,
-        label: label.slice(0, 22),
-        fullLabel: label,
+        label: clip(full),
+        fullLabel: full,
         type,
         flagged: flagged.has(id) && type !== 'Device' && type !== 'IPSubnet',
-        frozen: freezeTarget === id,
+        frozen: freeze.id === id,
+        cutOff: freeze.cut.has(id),
+        agent,
         groundTruth: gt,
       });
     };
 
     for (const row of res.rows) {
-      addNode(String(row.a_id), String(row.a_type || 'Node'), String(row.a_label), Boolean(row.a_gt));
-      addNode(String(row.b_id), String(row.b_type || 'Node'), String(row.b_label), Boolean(row.b_gt));
+      addNode(String(row.a_id), String(row.a_type || 'Node'), String(row.a_label), Boolean(row.a_gt), row.a_actor);
+      addNode(String(row.b_id), String(row.b_type || 'Node'), String(row.b_label), Boolean(row.b_gt), row.b_actor);
       const rType = String(row.r_type || 'LINK');
       const sId = String(row.s_id);
       const eId = String(row.e_id);
@@ -357,7 +466,8 @@ export function App() {
         label: rType === 'SENT' && row.amt ? `$${Number(row.amt).toLocaleString()}` : rType,
         isRedString: rType === 'USED_DEVICE' || rType === 'LOGGED_IN_FROM' || rType === 'SAME_AS',
         highlighted: view.path.length > 0 ? pathPairs.has(`${sId}|${eId}`) : flagged.has(sId) && flagged.has(eId),
-        severed: freezeTarget !== null && (sId === freezeTarget || eId === freezeTarget),
+        severed: freeze.id !== null && (sId === freeze.id || eId === freeze.id),
+        cutOff: rType !== 'DECIDED' && freeze.cut.has(eId) && (freeze.cut.has(sId) || sId === freeze.id),
         ts: row.ts == null ? undefined : Number(row.ts),
         tsStr: row.ts_str == null ? undefined : String(row.ts_str),
         amount: row.amt == null ? undefined : Number(row.amt),
@@ -368,74 +478,89 @@ export function App() {
     return nodeMap.size;
   }
 
-  function handleSelectNode(node: GraphNode) {
+  async function handleSelectNode(node: GraphNode) {
     setSelectedNode(node);
+    setDemo((d) => (d?.running ? d : null));
     setFeedbackNote(null);
-    const engine = engineRef.current;
-    if (!engine || node.type === 'Judgment') {
+    setCiteNote(null);
+    if (node.type === 'Judgment') {
       setFreezeMetrics(null);
+      setNodeJudgments([]);
+      setSelectedJudgment(await engine.judgment(node.id));
       return;
     }
-    const { run, blast } = engine.freezeBlast(node.id);
-    record(run);
+    setSelectedJudgment(null);
+    const { run, blast } = await engine.freezeBlast(node.id);
     setFreezeMetrics(blast);
+    setNodeJudgments(await engine.judgments(node.id));
+    record(run);
   }
 
   /** Put one node at the center of a fresh canvas and open its dossier. */
-  function focusNode(hit: { id: string; label: string; type: string; groundTruth: boolean }) {
+  async function focusNode(hit: { id: string; label: string; type: string; groundTruth: boolean }) {
     setWalk(null);
-    showView({ focus: [hit.id], flagged: [hit.id], path: [] });
-    handleSelectNode({ id: hit.id, label: hit.label.slice(0, 22), fullLabel: hit.label, type: hit.type, flagged: true, groundTruth: hit.groundTruth });
+    await showView({ focus: [hit.id], flagged: [hit.id], path: [] });
+    await handleSelectNode({ id: hit.id, label: clip(hit.label), fullLabel: hit.label, type: hit.type, flagged: true, groundTruth: hit.groundTruth });
   }
 
-  function handleSearch(q: string) {
+  /** Draw a judgment's cited node ids as a path on the board. */
+  async function showCites(j: CaseJudgment) {
+    const ids = j.cites ?? [];
+    if (ids.length === 0) return;
+    setWalk(null);
+    const shown = await showView({ focus: Array.from(new Set([...ids, j.target_id])), flagged: ids, path: ids });
+    setCiteNote(shown > 0 ? `Cited path drawn in ink: ${ids.join(' → ')}` : 'None of the cited ids are in this case.');
+  }
+
+  async function handleSearch(q: string) {
     setQuery(q);
-    const engine = engineRef.current;
-    if (!engine || !q.trim()) {
+    setDemo((d) => (d?.running ? d : null));
+    const seq = ++searchSeq.current;
+    if (!q.trim()) {
       setHits([]);
       return;
     }
-    setHits(engine.searchNodes(q));
+    const found = await engine.searchNodes(q);
+    if (seq !== searchSeq.current) return; // a newer keystroke owns the list
+    setHits(found);
     if (engine.lastRun) setLastRun(engine.lastRun);
   }
 
-  function handleTracePath() {
-    const engine = engineRef.current;
-    const from = pathFrom.trim();
-    const to = pathTo.trim();
-    if (!engine || !from || !to) return;
+  async function handleTracePath(fromId = pathFrom, toId = pathTo): Promise<string[]> {
+    const from = fromId.trim();
+    const to = toId.trim();
+    if (!from || !to) return [];
     if (from === to) {
       setPathMsg('From and To are the same node.');
-      return;
+      return [];
     }
-    const { run, ids } = engine.shortestPath(from, to);
+    const { run, ids } = await engine.shortestPath(from, to);
     record(run);
     if (run.error) {
       setPathMsg(`Query error: ${run.error}`);
-      return;
+      return [];
     }
     if (ids.length === 0) {
       setPathMsg(`No connection within 6 hops between ${from} and ${to}.`);
-      return;
+      return [];
     }
     setPathMsg(`Connected in ${ids.length - 1} hop${ids.length === 2 ? '' : 's'}: ${ids.join(' → ')}`);
     setWalk(null);
-    showView({ focus: ids, flagged: ids, path: ids });
+    await showView({ focus: ids, flagged: ids, path: ids });
     setSelectedNode(null);
     setFreezeMetrics(null);
+    return ids;
   }
 
-  function runFinder() {
-    const engine = engineRef.current;
-    if (!engine) return;
+  async function runFinder() {
     let rows: PatternRow[];
     if (finderMode === 'risk') {
-      const res = engine.computeAutoRiskScores();
+      const res = await engine.computeAutoRiskScores();
       setRiskRows(res.rows);
       record(res.run);
       rows = riskToPattern(res.rows, params.minScore);
     } else {
-      const res = engine.findPattern(finderMode, params, timed);
+      const res = await engine.findPattern(finderMode, params, timed);
       record(res.run);
       rows = res.rows;
     }
@@ -443,7 +568,7 @@ export function App() {
     if (rows.length === 0) return; // keep the current board instead of blanking it
     setWalk(null);
     const top = rows.slice(0, 10).map((r) => r.id);
-    showView({ focus: top, flagged: top, path: [] });
+    await showView({ focus: top, flagged: top, path: [] });
     setSelectedNode(null);
     setFreezeMetrics(null);
   }
@@ -451,39 +576,38 @@ export function App() {
   // Thresholds re-query live once the investigator has asked for a pattern on this dataset.
   useEffect(() => {
     if (!finderArmed || loadingMsg) return;
-    const t = setTimeout(runFinder, 120);
+    const t = setTimeout(() => void runFinder(), 120);
     return () => clearTimeout(t);
   }, [finderArmed, finderMode, params, loadingMsg]);
 
-  function handleExpand() {
-    const engine = engineRef.current;
-    if (!engine || !selectedNode) return;
+  async function handleExpand() {
+    if (!selectedNode) return;
     const v = viewRef.current;
-    const added = [selectedNode.id, ...engine.neighborIds(selectedNode.id)];
+    const added = [selectedNode.id, ...(await engine.neighborIds(selectedNode.id))];
     if (engine.lastRun) record(engine.lastRun);
-    const gained = showView({ ...v, focus: Array.from(new Set([...v.focus, ...added])) }) - graphNodes.length;
+    const gained = (await showView({ ...v, focus: Array.from(new Set([...v.focus, ...added])) })) - graphNodes.length;
     setFeedbackNote(gained > 0 ? `+${gained} node${gained === 1 ? '' : 's'} on the board. Click one to keep walking.` : 'No new nodes. Every link of this node is already on the board.');
   }
 
-  function handleAutoWalk() {
-    const engine = engineRef.current;
-    if (!engine || !selectedNode) return;
+  /** Walk from `seedId`; the board shows hop `startHop` (the full walk by default). */
+  async function runWalk(seedId: string, startHop?: number): Promise<WalkResult | null> {
     let w: WalkResult;
     try {
-      w = engine.runGraphWalk(selectedNode.id, WALK_HOPS);
+      w = await engine.runGraphWalk(seedId, WALK_HOPS);
     } catch (err) {
       setFeedbackNote(`Walk failed: ${err instanceof Error ? err.message : String(err)}`);
-      return;
+      return null;
     }
     if (engine.lastRun) record(engine.lastRun);
     // Board = the whole walk plus every bridged device / IP, laid out once; stepping only restyles it.
     const vias = w.steps.flatMap((s) => s.alternatives.flatMap((a) => (a.via ? [a.via] : [])));
-    showView({ focus: Array.from(new Set([...walkPathIds(w, WALK_HOPS), ...vias])), flagged: [w.seedId], path: [] });
+    await showView({ focus: Array.from(new Set([...walkPathIds(w, WALK_HOPS), ...vias])), flagged: [w.seedId], path: [] });
     setWalk(w);
-    setWalkHop(walkedHops(w));
+    setWalkHop(startHop ?? walkedHops(w));
     setWalkPlaying(false);
     setWalkNote(null);
     setFeedbackNote(null);
+    return w;
   }
 
   function handleWalkPlay() {
@@ -505,34 +629,42 @@ export function App() {
 
   function handleSelectBranch(id: string) {
     const node = graphNodes.find((n) => n.id === id);
-    if (node) handleSelectNode(node);
-    else focusNode({ id, label: id, type: walk?.mode === 'transaction' ? 'Account' : 'Node', groundTruth: false });
+    if (node) void handleSelectNode(node);
+    else void focusNode({ id, label: id, type: walk?.mode === 'transaction' ? 'Account' : 'Node', groundTruth: false });
   }
 
-  function handleStampWalk() {
-    const engine = engineRef.current;
-    if (!engine || !walk) return;
+  async function handleStampWalk() {
+    if (!walk) return;
     try {
-      const run = engine.stampWalkJudgment(walk);
+      const run = await engine.stampWalkJudgment(walk);
       record(run);
       setWalkNote(`(:Judgment {id: '${String(run.rows[0]?.judgment_id)}'})-[:DECIDED]->(${walk.seedId}) written to RelateDB. See Cypher X-Ray.`);
+      if (selectedNode) setNodeJudgments(await engine.judgments(selectedNode.id));
     } catch (err) {
       setWalkNote(`Stamp failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
-  function handleToggleFreeze() {
+  async function handleToggleFreeze() {
     if (!selectedNode) return;
     const next = frozenId === selectedNode.id ? null : selectedNode.id;
+    const run = await engine.setFreeze(next);
+    let freeze = NO_FREEZE;
+    if (next) {
+      const { blast } = await engine.freezeBlast(next);
+      freeze = { id: next, cut: new Set(blast.cutOffIds) };
+      setFreezeMetrics(blast);
+    }
+    freezeRef.current = freeze;
     setFrozenId(next);
-    showView(viewRef.current, next);
+    record(run);
+    await showView(viewRef.current, freeze);
+    setNodeJudgments(await engine.judgments(selectedNode.id));
   }
 
   /** Stamp or clear analyst feedback; if risk scores exist, re-score and report propagation. */
-  function handleFeedback(id: string, status: FeedbackStatus | null) {
-    const engine = engineRef.current;
-    if (!engine) return;
-    const run = engine.setAccountFeedback(id, status);
+  async function handleFeedback(id: string, status: FeedbackStatus | null) {
+    const run = await engine.setAccountFeedback(id, status);
     record(run);
     setFeedback((f) => {
       const next = { ...f };
@@ -543,7 +675,7 @@ export function App() {
     let raisedNote = '';
     if (riskRows.length > 0) {
       const before = new Map(riskRows.map((r) => [r.id, r.score]));
-      const { rows } = engine.computeAutoRiskScores();
+      const { rows } = await engine.computeAutoRiskScores();
       setRiskRows(rows);
       const raised = rows.filter((r) => r.id !== id && r.score > (before.get(r.id) ?? 0));
       if (status === 'CONFIRMED_MULE') {
@@ -552,6 +684,7 @@ export function App() {
       // Refresh the list in place; the board and the open dossier stay put.
       if (finderMode === 'risk' && finderArmed) setPatternRows(riskToPattern(rows, params.minScore));
     }
+    setNodeJudgments(await engine.judgments(id));
     setFeedbackNote(
       status === 'CONFIRMED_MULE'
         ? `Confirmed suspicious. A (:Judgment) audit node is written.${raisedNote}`
@@ -561,40 +694,161 @@ export function App() {
     );
   }
 
-  function handleToggleMerge(cand: DuplicateCandidate) {
-    const engine = engineRef.current;
-    if (!engine) return;
+  async function handleToggleMerge(cand: DuplicateCandidate): Promise<MergeUnlock | undefined> {
     let unlock = cand.unlock;
     if (!cand.merged) {
-      const res = engine.merge(cand);
+      const res = await engine.merge(cand);
       unlock = res.unlock;
       record(res.run);
     } else {
-      record(engine.unmerge(cand));
+      record(await engine.unmerge(cand));
       unlock = undefined;
     }
-    setCandidates((prev) => prev.map((c) => (c.id === cand.id ? { ...c, merged: !c.merged, unlock } : c)));
+    setCandidates((prev) => prev.map((c) => (c.id === cand.id ? { ...c, merged: !cand.merged, unlock } : c)));
     setWalk(null);
-    showView({ focus: [cand.aId, cand.bId], flagged: [cand.aId, cand.bId], path: [] });
+    await showView({ focus: [cand.aId, cand.bId], flagged: [cand.aId, cand.bId], path: [] });
+    return unlock;
   }
 
-  function applyEvasionMutation(key: keyof EvasionState) {
-    const engine = engineRef.current;
-    if (!engine || dataset !== 'ibm') return;
-    setEvasion({ ...evasion, [key]: true });
-    record(engine.applyEvasionMutation(key));
-    setPlanted(engine.plantedIds());
-    setEvasionMatrix(engine.evaluateEvasion(tightened));
+  async function applyEvasionMutation(key: keyof EvasionState) {
+    setEvasion((e) => ({ ...e, [key]: true }));
+    latest.current.evasion = { ...latest.current.evasion, [key]: true };
+    record(await engine.applyEvasionMutation(key));
+    setPlanted(await engine.plantedIds());
+    setEvasionMatrix(await engine.evaluateEvasion(latest.current.tightened));
     setWalk(null);
-    showView({ focus: RING_IDS, flagged: RING_IDS, path: [] });
+    await showView({ focus: RING_IDS, flagged: RING_IDS, path: [] });
   }
 
-  function handleTighten() {
-    const engine = engineRef.current;
-    if (!engine) return;
+  async function handleTighten() {
     setTightened(true);
-    setEvasionMatrix(engine.evaluateEvasion(true));
+    setEvasionMatrix(await engine.evaluateEvasion(true));
   }
+
+  async function handleExportCase() {
+    try {
+      const data = await engine.exportCase(hasFlow ? 'mule' : 'icij', { ...(caseMeta ?? {}), source_dataset: dataset });
+      download(`redstring-case-${dataset}.json`, JSON.stringify(data), 'application/json;charset=utf-8');
+      if (engine.lastRun) setLastRun(engine.lastRun);
+    } catch (err) {
+      setLoadError(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  async function openSampleAgentCase() {
+    try {
+      const name = 'sample_agent_case.json';
+      const bundle = parseCaseBundle(await (await fetch(`data/${name}`)).text());
+      const src = { name, bundle };
+      setCaseSource(src);
+      setSideTab('explore');
+      await switchDataset('case', { caseFile: src });
+    } catch (err) {
+      setLoadError(`Cannot open the sample agent case: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /* ---------- Scripted demos: every beat awaits its engine work, then dwells so a viewer can read it. ---------- */
+
+  function stopDemo() {
+    demoToken.current++;
+    setDemo(null);
+  }
+
+  async function runDemo(title: string, total: number, script: (say: (beat: number, text: string) => void, dwell: (ms: number) => Promise<void>) => Promise<void>) {
+    closeGuide();
+    const token = ++demoToken.current;
+    const alive = () => {
+      if (demoToken.current !== token) throw new DemoStopped();
+    };
+    const say = (beat: number, text: string) => {
+      alive();
+      setDemo({ title, beat, total, text, running: true });
+    };
+    const dwell = async (ms: number) => {
+      await sleep(ms);
+      alive();
+    };
+    try {
+      await bootRef.current;
+      await script(say, dwell);
+      alive();
+      setDemo((d) => d && { ...d, running: false });
+    } catch (err) {
+      if (err instanceof DemoStopped) return;
+      setDemo({ title, beat: 0, total, text: `Stopped: ${err instanceof Error ? err.message : String(err)}`, running: false });
+    }
+  }
+
+  const runRingDemo = () =>
+    runDemo('60-second case', 7, async (say, dwell) => {
+      say(1, 'Loading the IBM AMLworld ledger into Relate, inside this browser tab.');
+      if (dataset !== 'ibm' || workspace === null) await switchDataset('ibm');
+      setSideTab('evasion');
+      await showView({ focus: RING_IDS, flagged: RING_IDS, path: [] });
+      say(2, 'A planted calibration ring. Flat bank rules and multi-hop graph checks both catch it.');
+      await dwell(DEMO_BEAT_MS);
+      if (!latest.current.evasion.smurfed) await applyEvasionMutation('smurfed');
+      say(3, 'Attack 1: split the $9,400 transfer into 4 × $2,350. The flat amount rule now misses it.');
+      await dwell(DEMO_BEAT_MS);
+      if (!latest.current.evasion.delayed) await applyEvasionMutation('delayed');
+      say(4, 'Attack 2: wait 45 minutes between hops. The velocity rule misses too. Every graph check still catches the ring.');
+      await dwell(DEMO_BEAT_MS + 800);
+      setSideTab('explore');
+      const [hub] = await engine.searchNodes('MULE-HUB1');
+      await focusNode(hub ?? { id: 'MULE-HUB1', label: 'MULE-HUB1', type: 'Account', groundTruth: false });
+      say(5, 'Start at MULE-HUB1, tagged as planted. Auto-Walk follows the money one real edge at a time.');
+      await dwell(DEMO_BEAT_MS);
+      const w = await runWalk('MULE-HUB1', 0);
+      if (!w) throw new Error('the walk returned no result');
+      const hops = w.steps.filter((s) => s.chosen);
+      for (let h = 1; h <= hops.length; h++) {
+        const s = hops[h - 1];
+        setWalkHop(h);
+        say(6, `Hop ${h} of ${hops.length}: ${s.fromId} → ${s.chosen!.toId}. ${s.chosen!.reasons.filter((r) => !r.startsWith('stop:')).slice(0, 2).join(', ')}.`);
+        await dwell(DEMO_HOP_MS);
+      }
+      const stop = w.steps[w.steps.length - 1]?.stopReason ?? 'NO_FORWARD_EDGES';
+      say(7, `Stopped with ${stop} at ${hops[hops.length - 1]?.chosen?.toId ?? w.seedId}. Flat rules missed this ring. The graph walk did not.`);
+    });
+
+  const runIcijDemo = () =>
+    runDemo('Real data: ICIJ merge', 4, async (say, dwell) => {
+      say(1, 'Loading 640 real ICIJ Offshore Leaks nodes into Relate, inside this browser tab.');
+      if (dataset !== 'icij' || workspace === null) await switchDataset('icij');
+      setSideTab('explore');
+      const cand = latest.current.candidates.find((c) => c.aId === BIGLAND.a && c.bId === BIGLAND.b);
+      if (!cand) throw new Error('the Merger has no BIGLAND pair in this dataset');
+      // Show the honest "before": undo a merge this workspace already holds; it is merged again in beat 3.
+      if (cand.merged) await handleToggleMerge(cand);
+      setPathFrom(BIGLAND.a);
+      setPathTo(BIGLAND.b);
+      const before = await handleTracePath(BIGLAND.a, BIGLAND.b);
+      if (before.length === 0) await showView({ focus: [BIGLAND.a, BIGLAND.b], flagged: [BIGLAND.a, BIGLAND.b], path: [] });
+      say(
+        2,
+        before.length === 0
+          ? `Trace ${cand.aName} to ${cand.bName}: no connection within 6 hops. Two separate networks.`
+          : `Trace ${cand.aName} to ${cand.bName}: already ${before.length - 1} hop${before.length === 2 ? '' : 's'} apart.`,
+      );
+      await dwell(DEMO_BEAT_MS + 600);
+      setSideTab('merger');
+      say(3, 'The names differ by one swapped letter. Merge writes one reversible [:SAME_AS] edge and a (:Judgment).');
+      await dwell(1200);
+      document.querySelector(`[data-cand="${cand.id}"]`)?.scrollIntoView({ block: 'center' });
+      const unlock = await handleToggleMerge({ ...cand, merged: false });
+      const gained = unlock ? unlock.reachAAfter - unlock.reachABefore + (unlock.reachBAfter - unlock.reachBBefore) : 0;
+      say(3, `Merged. ${gained > 0 ? `+${gained} newly bridged nodes within 3 hops.` : 'No new reach within 3 hops.'}`);
+      await dwell(DEMO_BEAT_MS);
+      setSideTab('explore');
+      const after = await handleTracePath(BIGLAND.a, BIGLAND.b);
+      say(
+        4,
+        after.length > 0
+          ? `Trace again: connected in ${after.length - 1} hop${after.length === 2 ? '' : 's'}. Real records, one reversible edge.`
+          : 'Trace again: still no connection.',
+      );
+    });
 
   function openCsv(name: string, text: string) {
     const csv = readCsv(text);
@@ -617,19 +871,20 @@ export function App() {
       setCsvModal({ ...csvModal, error: errors.join(' ') });
       return;
     }
-    setCsvSource({ name: csvModal.name, rows, skipped });
-    setDataset('custom');
+    const src = { name: csvModal.name, rows, skipped };
+    setCsvSource(src);
     setSideTab('explore');
     setCsvModal(null);
+    switchDataset('custom', { csv: src }).catch(() => undefined);
   }
 
   async function handleCaseFile(file: File | undefined) {
     if (!file) return;
     try {
-      const bundle = parseCaseBundle(await file.text());
-      setCaseSource({ name: file.name, bundle });
-      setDataset('case');
+      const src = { name: file.name, bundle: parseCaseBundle(await file.text()) };
+      setCaseSource(src);
       setSideTab('explore');
+      await switchDataset('case', { caseFile: src });
     } catch (err) {
       setLoadError(`Cannot open ${file.name}: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -639,10 +894,9 @@ export function App() {
     download('redstring-labels.csv', labelsCsv(feedback, new Date().toISOString()), 'text/csv;charset=utf-8');
   }
 
-  function handleRunCustomCypher() {
-    const engine = engineRef.current;
-    if (!engine || !customCypher.trim()) return;
-    setLastRun(engine.run('Custom Cypher Query', customCypher));
+  async function handleRunCustomCypher() {
+    if (!customCypher.trim()) return;
+    setLastRun(await engine.run('Custom Cypher Query', customCypher));
   }
 
   function handleExportSar() {
@@ -732,7 +986,10 @@ export function App() {
             onChange={(e) => {
               if (e.target.value === LOAD_CSV) setCsvModal({ name: '', csv: null, mapping: { source: -1, target: -1, amount: -1, ts: -1 }, error: null });
               else if (e.target.value === OPEN_CASE) caseInputRef.current?.click();
-              else setDataset(e.target.value as DatasetKey);
+              else if (e.target.value === SAMPLE_AGENT_CASE) void openSampleAgentCase();
+              else if (e.target.value === 'case') switchDataset('case', { caseFile: caseSource }).catch(() => undefined);
+              else if (e.target.value === 'custom') switchDataset('custom', { csv: csvSource }).catch(() => undefined);
+              else switchDataset(e.target.value as DatasetKey).catch(() => undefined);
             }}
           >
             {DATASETS.map((d) => (
@@ -744,6 +1001,7 @@ export function App() {
             {caseSource && <option value="case">{datasetLabel('case', caseSource.name)}</option>}
             <option value={LOAD_CSV}>Load Your Own CSV…</option>
             <option value={OPEN_CASE}>Open Case File (.json)…</option>
+            <option value={SAMPLE_AGENT_CASE}>Open Sample Agent Case</option>
           </select>
           <input
             ref={caseInputRef}
@@ -770,6 +1028,9 @@ export function App() {
           </button>
           <button className="top-link" onClick={handleSealCard} title="Download the case card (.svg)">
             Seal Card
+          </button>
+          <button className="top-link" onClick={() => void handleExportCase()} title="Download the whole case with every judgment and merge (.json)">
+            Export Case
           </button>
           <button className="top-link primary" onClick={handleExportSar} title="Download the SAR dossier (.md)">
             Export SAR
@@ -800,14 +1061,14 @@ export function App() {
               <>
                 <section className="section">
                   <div className="section-label">
-                    01 Search <span className="aside">name or ID</span>
+                    01 Search <span className="aside">full-text, fuzzy, ranked</span>
                   </div>
                   <input
                     className="field-input"
                     type="search"
-                    placeholder="Search name or ID…"
+                    placeholder="Name or ID, e.g. bigland or mule hub…"
                     value={query}
-                    onChange={(e) => handleSearch(e.target.value)}
+                    onChange={(e) => void handleSearch(e.target.value)}
                     aria-label="Search nodes"
                   />
                   {query.trim() && hits.length === 0 && <p className="note">No node matches “{query.trim()}”.</p>}
@@ -818,8 +1079,8 @@ export function App() {
                           key={h.id}
                           className={`list-row ${selectedNode?.id === h.id ? 'active' : ''}`}
                           onClick={() => {
-                            focusNode(h);
-                            handleSearch('');
+                            void focusNode(h);
+                            void handleSearch('');
                           }}
                         >
                           <span className="row-main">
@@ -829,6 +1090,7 @@ export function App() {
                               {planted.has(h.id) && <PlantedTag />}
                             </span>
                           </span>
+                          {h.score !== undefined && <span className="row-num muted">{h.score.toFixed(2)}</span>}
                         </button>
                       ))}
                     </div>
@@ -858,13 +1120,13 @@ export function App() {
                           value={value}
                           placeholder={label}
                           onChange={(e) => set(e.target.value)}
-                          onKeyDown={(e) => e.key === 'Enter' && handleTracePath()}
+                          onKeyDown={(e) => e.key === 'Enter' && void handleTracePath()}
                           aria-label={label}
                         />
                       </div>
                     ))}
                   </div>
-                  <button className="btn btn-primary" disabled={!pathFrom.trim() || !pathTo.trim()} onClick={handleTracePath}>
+                  <button className="btn btn-primary" disabled={!pathFrom.trim() || !pathTo.trim()} onClick={() => void handleTracePath()}>
                     Trace Path
                   </button>
                   {pathMsg && <div className="callout mono-callout">{pathMsg}</div>}
@@ -1008,7 +1270,7 @@ export function App() {
                       The Evasion Lab mutates the planted mule ring inside <strong>IBM AMLworld (Banks)</strong>. Switch to that
                       dataset to stress-test evasion tricks against flat bank rules.
                     </p>
-                    <button className="btn btn-primary" onClick={() => setDataset('ibm')}>
+                    <button className="btn btn-primary" onClick={() => switchDataset('ibm').catch(() => undefined)}>
                       Switch to IBM AMLworld
                     </button>
                   </>
@@ -1037,7 +1299,7 @@ export function App() {
                       ))}
                     </div>
                     <div className="button-row">
-                      <button className="btn btn-quiet" onClick={() => void bootDataset('ibm')}>
+                      <button className="btn btn-quiet" onClick={() => switchDataset('ibm', { clear: true }).catch(() => undefined)}>
                         Reset Clean Ring
                       </button>
                       {!tightened && evasionMatrix.some((r) => r.status === 'missed') && (
@@ -1109,7 +1371,7 @@ export function App() {
                 ) : (
                   <div>
                     {candidates.map((c) => (
-                      <div key={c.id} className="candidate">
+                      <div key={c.id} className="candidate" data-cand={c.id}>
                         <div className="candidate-names">
                           {c.aName}
                           <span className="join">=</span>
@@ -1235,7 +1497,7 @@ export function App() {
             {lastRun && !loadingMsg && (
               <span className="meta">
                 <span className="status-dot dot-forest" />
-                <strong>{lastRun.elapsedMs} ms</strong> · {lastRun.rows.length} rows
+                <strong>{lastRun.elapsedMs} ms</strong> · {lastRun.rows.length} row{lastRun.rows.length === 1 ? '' : 's'}
               </span>
             )}
           </div>
@@ -1248,6 +1510,29 @@ export function App() {
             showTimelapse={hasFlow && timed}
             walkPath={walkPath}
             walkAlts={walkAlts}
+            overlay={
+              demo && (
+                <div className="demo-caption" role="status" aria-live="polite">
+                  <div className="demo-head">
+                    <span className="demo-kicker">
+                      {demo.title}
+                      {demo.beat > 0 && (
+                        <>
+                          {' · '}
+                          <span className="mono">
+                            {String(demo.beat).padStart(2, '0')}/{String(demo.total).padStart(2, '0')}
+                          </span>
+                        </>
+                      )}
+                    </span>
+                    <button className="text-btn small" onClick={stopDemo}>
+                      {demo.running ? 'Stop' : 'Close'}
+                    </button>
+                  </div>
+                  <div className="demo-text">{demo.text}</div>
+                </div>
+              )
+            }
             emptyText={
               loadingMsg
                 ? ''
@@ -1312,11 +1597,46 @@ export function App() {
         {/* RIGHT INSPECTOR */}
         <aside className="inspector">
           {!selectedNode ? (
+            <>
+              {agentJudgments.length > 0 && (
+                <section className="section">
+                  <div className="section-label">
+                    Agent Judgments <span className="aside">{agentJudgments.length} in this case</span>
+                  </div>
+                  <p className="note">Written by an AI agent into the case file. Each one cites the path it rests on.</p>
+                  <div className="judgment-list">
+                    {agentJudgments.map((j) => (
+                      <JudgmentCard key={j.id} j={j} onCites={showCites} />
+                    ))}
+                  </div>
+                  {citeNote && <div className="callout">{citeNote}</div>}
+                </section>
+              )}
+              <section className="section">
+                <div className="section-label">Dossier</div>
+                <p className="prose">
+                  Click any node on the board to open its dossier. Then <strong>Expand +1 Hop</strong> to walk outward, or{' '}
+                  <strong>Auto-Walk</strong> to let the cursor follow the money.
+                </p>
+              </section>
+            </>
+          ) : selectedNode.type === 'Judgment' ? (
             <section className="section">
-              <div className="section-label">Dossier</div>
-              <p className="prose">
-                Click any node on the board to open its dossier. Then <strong>Expand +1 Hop</strong> to walk outward, step by step.
-              </p>
+              <div className="dossier-type">
+                <span className="section-label">(:Judgment)</span>
+                {selectedJudgment && isAgentActor(selectedJudgment.actor) && <span className="agent-tag flush">AGENT</span>}
+              </div>
+              <div className="dossier-name mono-name">{selectedNode.id}</div>
+              {selectedJudgment ? (
+                <>
+                  <div className="judgment-list">
+                    <JudgmentCard j={selectedJudgment} onCites={showCites} />
+                  </div>
+                  {citeNote && <div className="callout">{citeNote}</div>}
+                </>
+              ) : (
+                <p className="note">This judgment has no detail.</p>
+              )}
             </section>
           ) : (
             <>
@@ -1349,7 +1669,7 @@ export function App() {
                     <button className="btn btn-block btn-primary" onClick={handleExpand}>
                       Expand +1 Hop
                     </button>
-                    <button className="btn btn-block btn-ink" onClick={handleAutoWalk}>
+                    <button className="btn btn-block btn-ink" onClick={() => void runWalk(selectedNode.id)}>
                       Auto-Walk Ring ({WALK_HOPS} hops)
                     </button>
                     <button className="btn btn-block" onClick={handleToggleFreeze}>
@@ -1492,6 +1812,20 @@ export function App() {
                 </section>
               )}
 
+              {nodeJudgments.length > 0 && (
+                <section className="section">
+                  <div className="section-label">
+                    Judgments <span className="aside">{nodeJudgments.length} on this node</span>
+                  </div>
+                  <div className="judgment-list">
+                    {nodeJudgments.map((j) => (
+                      <JudgmentCard key={j.id} j={j} onCites={showCites} />
+                    ))}
+                  </div>
+                  {citeNote && <div className="callout">{citeNote}</div>}
+                </section>
+              )}
+
               {selectedRisk && (
                 <section className="section">
                   <div className="section-label">Auto Risk Score</div>
@@ -1554,10 +1888,31 @@ export function App() {
               <dt>Case</dt>
               <dd>{caseMeta?.title}</dd>
               <dt>Mode</dt>
-              <dd>RelateDB WASM (in-memory) + native .rl CLI</dd>
+              <dd>
+                {workspace?.mode === 'opfs' ? 'Relate WASM, OPFS persistent store in this browser' : 'Relate WASM, in-memory in this browser'}.{' '}
+                <span className="muted">.rl case files via the relate CLI and MCP.</span>
+              </dd>
+              <dt>Store</dt>
+              <dd>
+                {workspace === null
+                  ? 'Opening…'
+                  : workspace.mode === 'opfs'
+                    ? `Workspace saved on this device${workspace.restored ? ', restored on load' : ''}.`
+                    : workspace.note ?? 'In memory: opened files and CSVs are not saved. A reload starts fresh.'}
+              </dd>
               <dt>Privacy</dt>
               <dd>0 API keys · 100% local execution</dd>
             </dl>
+            {workspace?.mode === 'opfs' && (
+              <button
+                className="text-btn"
+                disabled={Boolean(loadingMsg)}
+                onClick={() => switchDataset(dataset, { clear: true }).catch(() => undefined)}
+                title="Delete this dataset's judgments, merges, freezes and walk stamps from this device, then reload the clean bundle"
+              >
+                Clear workspace
+              </button>
+            )}
           </section>
         </aside>
       </div>
@@ -1718,44 +2073,54 @@ export function App() {
               CLOSE ×
             </button>
             <div className="guide-eyebrow">Quick Guide</div>
-            <h2 id="guide-title" className="guide-title">Start Here in 4 Clicks</h2>
+            <h2 id="guide-title" className="guide-title">Watch a Launderer Slip Past the Rules</h2>
             <p className="guide-lede">
-              RedString follows the links between accounts to find hidden rings. No rules run until you ask. Everything stays in this
-              browser tab.
+              RedString loads a ledger into a graph database inside this tab, then follows the money across accounts. Nothing leaves
+              the browser.
             </p>
+            <div className="guide-runs">
+              <button className="guide-run primary" onClick={() => void runRingDemo()}>
+                <span className="guide-run-title">Run the 60-second case</span>
+                <span className="guide-run-sub">Two attacks beat the flat bank rules. Auto-Walk still walks the ring, hop by hop.</span>
+              </button>
+              <button className="guide-run" onClick={() => void runIcijDemo()}>
+                <span className="guide-run-title">Real data: ICIJ merge</span>
+                <span className="guide-run-sub">Two spellings of one offshore officer: no path. One [:SAME_AS] merge: 1 hop.</span>
+              </button>
+            </div>
             <ol className="guide-steps">
               <li>
                 <span>
-                  <strong>Pick a dataset</strong> at the top: 4 real or benchmark datasets, or <em>Load Your Own CSV</em>.
+                  <strong>Pick a dataset</strong> at the top, <em>Load Your Own CSV</em>, or open a case file an agent wrote.
                 </span>
               </li>
               <li>
                 <span>
-                  <strong>Find a starting point.</strong> Search a name or ID, or open the <em>Pattern Finder</em> and set your own
-                  thresholds.
+                  <strong>Find a start.</strong> Search a name or ID (fuzzy), or set thresholds in the <em>Pattern Finder</em>.
                 </span>
               </li>
               <li>
                 <span>
-                  <strong>Click a node</strong>, then <em>Expand +1 Hop</em> to walk outward. <em>Freeze / Cut Node</em> shows how much
-                  money stops.
+                  <strong>Click a node.</strong> <em>Auto-Walk</em> follows the money one edge at a time. <em>Freeze / Cut Node</em> shows what
+                  stops downstream.
                 </span>
               </li>
               <li>
                 <span>
-                  <strong>Trace a path</strong> between 2 IDs with <em>Find Connection</em>. The exact chain turns ink-black.
+                  <strong>Hand it on.</strong> <em>Export Case</em> writes every judgment and merge to JSON for the CLI and an AI agent.
                 </span>
               </li>
             </ol>
             <div className="guide-more">
-              Then try <em>Merger</em> for duplicate identities and <em>Evasion</em> on IBM AMLworld. Save with <em>Export SAR</em> or{' '}
-              <em>Seal Card</em>. The <em>Cypher X-Ray</em> bar shows the exact query behind every view.
-            </div>
-            <div className="guide-actions">
-              <a className="btn btn-quiet" href="./how-it-works.html" target="_blank" rel="noopener">
+              Your judgments, merges and walk stamps stay saved on this device. The <em>Cypher X-Ray</em> bar shows the exact query
+              behind every view.{' '}
+              <a href="./how-it-works.html" target="_blank" rel="noopener">
                 Playable 2-min explainer
               </a>
-              <button className="btn btn-primary" onClick={closeGuide}>
+              .
+            </div>
+            <div className="guide-actions">
+              <button className="btn btn-quiet" onClick={closeGuide}>
                 Start investigating
               </button>
             </div>
@@ -1781,6 +2146,32 @@ const TIER_TEXT: Record<AccountRiskRow['tier'], string> = {
   LOW: 't-slate',
   BENIGN: 't-forest',
 };
+
+/** One (:Judgment): agents (`actor: 'agent:…'`) get the crimson rule and the AGENT tag; cited ids redraw as a path. */
+function JudgmentCard({ j, onCites }: { j: CaseJudgment; onCites: (j: CaseJudgment) => void }) {
+  const agent = isAgentActor(j.actor);
+  const cites = j.cites ?? [];
+  return (
+    <div className={`judgment ${agent ? 'agent' : ''}`}>
+      <div className="judgment-head">
+        {agent && <span className="agent-tag flush">AGENT</span>}
+        <span className="judgment-actor">{j.actor}</span>
+        <span className="judgment-status">{j.status}</span>
+      </div>
+      {j.note && <p className="judgment-note">{j.note}</p>}
+      {cites.length > 0 && (
+        <button className="cite-path" onClick={() => onCites(j)} title="Draw the cited path on the board">
+          <span className="cite-label">Cites</span>
+          <span className="mono">{cites.join(' → ')}</span>
+        </button>
+      )}
+      <div className="row-sub">
+        {j.id} → {j.target_id}
+        {j.created_at ? ` · ${j.created_at.slice(0, 16).replace('T', ' ')}` : ''}
+      </div>
+    </div>
+  );
+}
 
 function PlantedTag({ flush = false }: { flush?: boolean }) {
   return <span className={`planted-tag ${flush ? 'flush' : ''}`}>PLANTED CALIBRATION RING</span>;
