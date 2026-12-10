@@ -2031,3 +2031,55 @@ button {
   color: var(--crimson);
   text-decoration-color: var(--crimson);
 }
+
+/* ---------- Live Investigator ---------- */
+.agent-log {
+  margin-top: 10px;
+  border-top: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+}
+.agent-q {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  border-left: 2px solid var(--ink);
+  padding-left: 8px;
+}
+.agent-note {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  font-style: italic;
+}
+.agent-answer {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink);
+  white-space: pre-wrap;
+  border-left: 2px solid var(--crimson);
+  background: var(--crimson-wash);
+  padding: 6px 8px;
+}
+.agent-tool {
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.agent-tool summary {
+  cursor: pointer;
+}
+.agent-tool pre,
+.agent-cmds {
+  font-size: 10.5px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--canvas);
+  border: 1px solid var(--rule-soft);
+  padding: 6px 8px;
+  margin: 4px 0 0;
+}
+.agent-cmds {
+  margin: 6px 0 8px;
+}

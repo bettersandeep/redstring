@@ -463,10 +463,15 @@ RETURN merges, feedback, frozen,
     );
   }
 
-  run(label: string, cypher: string, params?: Record<string, unknown>): QueryRun {
+  /** One statement under Relate's read access mode: a write is refused by the engine, not by a keyword filter. */
+  runRead(label: string, cypher: string, params?: Record<string, unknown>): QueryRun {
+    return this.run(label, cypher, params, true);
+  }
+
+  run(label: string, cypher: string, params?: Record<string, unknown>, readOnly = false): QueryRun {
     if (!this.db) throw new Error('RelateDB not initialized');
     const t0 = performance.now();
-    const raw = this.db.execute(cypher, params ? JSON.stringify(params) : null);
+    const raw = this.db.execute(cypher, params ? JSON.stringify(params) : null, readOnly ? { readOnly: true } : null);
     const env: Envelope = JSON.parse(raw);
     const elapsedMs =
       env.error === null && typeof env.elapsed_ms === 'number'
