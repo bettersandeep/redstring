@@ -1,0 +1,27 @@
+{
+  "kind": "command",
+  "name": "redstring",
+  "version": "0.1.0",
+  "protocol": "2025-06-18",
+  "positional": {"name": "action"},
+  "flags": [
+    {"kind": "string", "name": "seed", "default": ""},
+    {"kind": "integer", "name": "max-hops", "default": 5},
+    {"kind": "integer", "name": "max-degree", "default": 200},
+    {"kind": "boolean", "name": "json", "default": false},
+    {"kind": "string", "name": "out", "default": ""},
+    {"kind": "string", "name": "target", "default": ""},
+    {"kind": "string", "name": "actor", "default": "analyst"},
+    {"kind": "string", "name": "status", "default": ""},
+    {"kind": "string", "name": "note", "default": ""},
+    {"kind": "repeatable", "name": "cite", "default": []},
+    {"kind": "string", "name": "same-as", "default": ""},
+    {"kind": "string", "name": "id", "default": ""},
+    {"kind": "string", "name": "parquet", "default": "data/raw/ibm_hi_small_0.parquet"},
+    {"kind": "integer", "name": "hops", "default": 3},
+    {"kind": "integer", "name": "max-edges", "default": 2500},
+    {"kind": "string", "name": "repo", "default": ""}
+  ],
+  "commit": "per-batch",
+  "executable": "redstring.py"
+}

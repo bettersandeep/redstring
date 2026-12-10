@@ -1,8 +1,12 @@
 # RedString MCP Guide
 
 Connect Claude Desktop, Cursor, or any MCP client to a RedString case file.
-The Relate MCP server exposes three tools: `get_schema`, `read_cypher`, and `write_cypher`.
-Both tools that run Cypher take one argument, `statement`.
+The Relate MCP server exposes `get_schema` and `read_cypher`, plus `write_cypher` when the store is writable.
+Both tools that run Cypher take one argument, `statement`, and an optional `parameters` object.
+
+Rule: serve a shared case file with `--read-only`.
+An agent writes only to its own copy, and the copy comes back to the analyst through `scripts/rl_to_case.py`.
+A recorded session of both modes is in [mcp-session.md](mcp-session.md).
 
 ## 1. Start the server
 
@@ -18,6 +22,8 @@ relate serve --read-only --database /ABS/PATH/redstring/data/cases/mule_daily_ca
 
 ### Option B: streamable HTTP on port 7475
 
+`scripts/start_mcp.sh` always serves with `--read-only`.
+
 ```bash
 scripts/start_mcp.sh                                    # data/cases/mule_daily_case.rl
 scripts/start_mcp.sh data/cases/icij_offshore_case.rl   # ICIJ offshore case
@@ -29,7 +35,32 @@ User `relate`, token in `<case>.rl.auth-token` (file content is `relate:<token>`
 Relate generates the token on first start and reuses it after restart.
 Do not commit `*.auth-token` files.
 
-## 2. Client configuration
+### Option C: a writable copy, so the agent can stamp judgments
+
+Copy the case first, and never drop `--read-only` on the shared file.
+
+```bash
+cp data/cases/mule_daily_case.rl /tmp/agent_case.rl
+relate serve --database /tmp/agent_case.rl --mcp stdio      # adds write_cypher
+python3 scripts/rl_to_case.py /tmp/agent_case.rl agent_case.json   # back to the browser
+```
+
+The agent writes `(:Judgment {id, actor: 'agent:claude', status, note, cites, created_at})-[:DECIDED]->(target)`.
+`cites` is the list of node ids on the paths the agent queried.
+The browser opens `agent_case.json` with the agent's judgments in the `judgments` array.
+
+## 2. Case files, the extension and the skill
+
+- `python3 scripts/case_to_rl.py case.json case.rl` builds a store from any case bundle the browser opens, judgments included.
+- `python3 scripts/rl_to_case.py case.rl case.json` is the reverse. `scripts/verify_all.py` proves the round trip loses nothing.
+- `relate extension install redstring --from relate-extension/redstring` adds three actions:
+  - `relate run redstring walk --seed MULE-V01 -d case.rl` runs the Auto-Walk rules of the browser (`--json`, or `--out ledger.txt` for the text ledger).
+  - `relate run redstring stamp --actor analyst --target MULE-HUB1 --status CONFIRMED_MULE --note "..." --cite MULE-V01 -d case.rl` writes a judgment. `--same-as ID` also writes a `[:SAME_AS]` merge.
+  - `relate run redstring extract --seed 800058B80 -d new_case.rl` runs `scripts/extract_case.py` into a new store (run it from the repo root).
+- `skills/redstring-investigator/SKILL.md` is a Claude Code skill: case schema, walk rules, the citation rule, planted rows, stamping and SAR drafting.
+  Copy it to `.claude/skills/redstring-investigator/` in the folder where you run Claude Code.
+
+## 3. Client configuration
 
 Replace `/ABS/PATH` with the absolute path of your checkout and `~` with your home directory.
 
@@ -84,7 +115,7 @@ HTTP (with `scripts/start_mcp.sh` running):
 
 Get the header value with `tr -d '\n' < data/cases/mule_daily_case.rl.auth-token | base64`.
 
-## 3. Investigator prompt pack
+## 4. Investigator prompt pack
 
 Each prompt works with the stdio or HTTP setup.
 The IDs below come from the default run (`python3 scripts/daily_mule_scan.py`, window 2022-09-01 +24h).
@@ -142,7 +173,7 @@ Identify intermediaries that connect two or more different officers. These are s
 Report only facts that the queries return.
 ```
 
-## 4. Troubleshooting
+## 5. Troubleshooting
 
 - `authentication required`: you used the HTTP endpoint without the basic-auth header. Use stdio or add the header.
 - `missing string "statement"`: the Cypher tools take `statement`, not `query`.
