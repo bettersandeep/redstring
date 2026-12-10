@@ -11,7 +11,6 @@
     "gen:skill": "node -e \"const f=require('fs');f.writeFileSync('src/generated/skill.ts','// Generated from skills/redstring-investigator/SKILL.md by npm run gen:skill; agent.check.ts fails if it drifts.\\\\nexport default '+JSON.stringify(f.readFileSync('../skills/redstring-investigator/SKILL.md','utf8'))+';\\\\n')\""
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.19.0",
     "@huggingface/transformers": "^4.3.2",
     "@relate/relate-wasm": "^1.6.0",
     "cytoscape": "^3.30.4",

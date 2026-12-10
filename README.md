@@ -10,8 +10,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE)
 
 **Try it now:** [redstring-liart.vercel.app](https://redstring-liart.vercel.app) and click **Real data: join two islands**.
-No login, no server: Relate runs in your browser tab.
-Paste an Anthropic key in the **Agent** tab to let Claude investigate the same graph live; everything else needs no key.
+No login, no server, no cloud API keys: Relate WASM, local ONNX embeddings, and the **Agent** tab (local Ollama / LM Studio / self-hosted vLLM) keep every byte of case PII on your machine.
 
 ![QUANTOCK LIMITED in the Panama Papers and the Pandora Papers: two unlinked islands, one [:SAME_AS] edge, connected in 1 hop](docs/hero.gif)
 
@@ -55,10 +54,11 @@ Honest limits, from the same file:
 
 ## 2. Human and agent on one case file
 
-### Live, in your browser
+### Live, in your browser (local or self-hosted model, no cloud egress)
 
-Open the **Agent** tab and paste an Anthropic API key (held in the tab's memory only, sent only to api.anthropic.com, never saved).
-Claude (`claude-opus-5-5`) gets the same three tools as the Relate MCP server, `get_schema`, `read_cypher` and `write_cypher`, and the same [`redstring-investigator`](skills/redstring-investigator/SKILL.md) skill.
+Financial-crime cases carry PII and SAR notes that cannot leave an institution's network without legal clearance.
+Open the **Agent** tab and connect any local or self-hosted OpenAI-compatible server (Ollama at `http://localhost:11434/v1`, LM Studio, or an internal vLLM gateway; no cloud API key).
+The local model gets the same three tools as the Relate MCP server, `get_schema`, `read_cypher` and `write_cypher`, and the same [`redstring-investigator`](skills/redstring-investigator/SKILL.md) skill.
 Its Cypher runs on the case loaded in the tab:
 
 - `read_cypher` runs under Relate's read access mode (`execute(..., { readOnly: true })`), so the engine itself refuses a write.
