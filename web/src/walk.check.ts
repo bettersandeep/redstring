@@ -49,6 +49,20 @@ for (const f of ['paysim', 'elliptic']) {
   assert.ok(w.steps.length > 0 && w.steps.at(-1)!.stopReason);
 }
 
+// PaySim's one real TRANSFER -> CASH_OUT fraud chain walks 2 hops on real linked rows.
+await load('paysim');
+const ps = engine.runGraphWalk('C1175896731', 5);
+show(ps);
+assert.deepEqual(path(ps), ['C1175896731', 'C1714931087', 'C1339132632']);
+assert.equal(ps.steps.at(-1)?.stopReason, 'REACHED_CASHOUT_SINK');
+
+// A slice boundary is not a cash-out, and Elliptic's placeholder amount is never cited.
+await load('elliptic');
+const el = engine.runGraphWalk('17796937', 5);
+show(el);
+assert.equal(el.steps.at(-1)?.stopReason, 'END_OF_DATA');
+assert.ok(!el.summary.includes('$'), 'no fake BTC amounts');
+
 const icij = await load('icij');
 const officer = (icij.nodes as Array<{ id: string; label: string }>).find((n) => n.label === 'Officer')!;
 const own = engine.runGraphWalk(officer.id, 5);

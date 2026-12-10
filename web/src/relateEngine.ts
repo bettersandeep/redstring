@@ -237,10 +237,13 @@ RETURN b.id AS id, coalesce(b.name, b.holder_name, b.id) AS label, type(r) AS re
 LIMIT 300`;
 
 const CASHOUT_FORMATS = new Set(['CASH_OUT', 'Crypto-Ramp']);
+/** Marker for a target that only looks like a sink because the slice ends there. */
+const NO_OUTFLOW = 'has 0 outgoing :SENT edges in this slice';
 
 const STOP_TEXT: Record<string, string> = {
   CYCLE_CLOSED: 'the money returned to an account already on the walk',
   REACHED_CASHOUT_SINK: 'the money reached a cash-out sink',
+  END_OF_DATA: 'the account has no outgoing payments in this data slice (not proof of a cash-out)',
   STOPPED_AT_SUPERNODE_OR_BENIGN: 'every onward branch is a supernode, whitelisted benign, or already walked',
   NO_FORWARD_EDGES: 'no scoring onward link exists',
   MAX_HOPS_REACHED: 'the hop budget is used up',
@@ -784,7 +787,7 @@ ORDER BY loops DESC, a.id LIMIT 25`;
       } else if (chosen.reasons.some((r) => r.includes('cycle closed'))) {
         stopReason = 'CYCLE_CLOSED';
       } else if (chosen.sink) {
-        stopReason = 'REACHED_CASHOUT_SINK';
+        stopReason = chosen.sink === NO_OUTFLOW ? 'END_OF_DATA' : 'REACHED_CASHOUT_SINK';
         chosen.reasons.push(`stop: ${chosen.toId} ${chosen.sink}`);
       } else if (hop === maxHops) {
         stopReason = 'MAX_HOPS_REACHED';
@@ -912,7 +915,7 @@ ORDER BY loops DESC, a.id LIMIT 25`;
         c.skippedReason = `Supernode / benign whitelist (${s?.benign === true ? 'WHITELISTED_BENIGN' : `degree ${degree} > ${maxDegree}`})`;
       }
       // Only money can reach a cash-out sink; a device / [:SAME_AS] jump to a quiet account is not one.
-      if (outDeg === 0 && !c.sink && c.edgeType === 'SENT') c.sink = 'has 0 outgoing :SENT edges';
+      if (outDeg === 0 && !c.sink && c.edgeType === 'SENT') c.sink = NO_OUTFLOW;
     }
     return Array.from(best.values());
   }
@@ -996,7 +999,7 @@ function summarizeWalk(w: WalkResult): string {
   });
   const end = walked[walked.length - 1].chosen!.toId;
   const why =
-    stop === 'REACHED_CASHOUT_SINK'
+    stop === 'REACHED_CASHOUT_SINK' || stop === 'END_OF_DATA'
       ? walked[walked.length - 1].chosen!.reasons.find((r) => r.startsWith('stop: '))?.slice(6) ?? `${end} is a sink`
       : stop === 'CYCLE_CLOSED'
         ? `the flow returned to ${end}`
