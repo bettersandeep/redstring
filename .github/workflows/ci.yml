@@ -29,8 +29,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      # verify_all.py imports daily_mule_scan.py, which imports duckdb.
-      - run: pip install duckdb
+      # No pip install: verify_all.py must run on a clean Python.
       # Official installer (installs the latest stable relate to ~/.local/bin; it has no version pin).
       - name: Install relate CLI
         run: |

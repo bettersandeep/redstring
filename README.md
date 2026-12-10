@@ -189,7 +189,7 @@ graph LR
 | Case files (single-file Relate stores) | `data/cases/*.rl` | Yes |
 | SAR Markdown Vault | `data/cases/sar-vault/` | Yes |
 | Agent round-trip case | `data/cases/agent_roundtrip_case.rl` and `.json` | Yes |
-| Findings and benchmarks | `data/findings/`, `data/cases/*.md` | Yes |
+| Findings and benchmarks | `data/findings/*.json`, `*.csv`, `data/cases/*.json` | Yes |
 | Full ICIJ store (160 MB) | [Release `data-icij-full-v1`](https://github.com/bettersandeep/redstring/releases/tag/data-icij-full-v1) | No (release asset) |
 | Analyst workspace in the live app | Your browser's private file system (OPFS) | Never uploaded |
 | Raw source files | `data/raw/` (download links below) | No (gitignored) |
