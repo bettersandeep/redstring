@@ -23,7 +23,7 @@ It runs in a browser tab with no server and no API key.
 
 1. **Load** a ledger in the browser (Relate WASM).
 2. **Catch what flat rules miss.**
-   In the Evasion A/B, the launderer splits, delays, adds a hop and swaps a device: 2 flat bank rules go MISSED, 4 graph checks stay CAUGHT.
+   In the Evasion A/B, the launderer splits, delays, adds a hop and swaps a device: 2 flat bank rules go MISSED, 3 graph checks stay CAUGHT (the fourth, a cycle check, is N/A on this loop-free ring).
    The ring is planted calibration data, and the app says so (`web/src/walk.check.ts`).
 3. **Walk and merge** the ring in Cypher.
    Auto-Walk follows the most suspicious real edge, one query per hop, to the cash-out.
