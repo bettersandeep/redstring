@@ -1,0 +1,3947 @@
+{
+ "protocol": "data/cases/blind_triage_v2_protocol.md",
+ "source_parquet": "ibm_hi_small_0.parquet",
+ "generated_at": "2026-12-10T06:20:01.618388+00:00",
+ "params": {
+  "k": 100,
+  "deg_min": 2,
+  "deg_max": 15,
+  "dwell_max_sec": 3600,
+  "supernode_cap": 50,
+  "window_hours": 72,
+  "primary_min_edges": 10000
+ },
+ "frozen_lists_sha256": "954458f1d5e513eedf72520f7e8ecb0e3b377fb78bb9827bd33a3dbae5e3bbfa",
+ "per_window": [
+  {
+   "window_start": "2022/09/01 00:00",
+   "window_end": "2022/09/04 00:00",
+   "primary": true,
+   "edges": 1549530,
+   "accounts": 394999,
+   "positives": 1680,
+   "base_rate": 0.004253175324494493,
+   "raw": {
+    "v2": [
+     1,
+     100
+    ],
+    "v1": [
+     1,
+     100
+    ],
+    "random_all": [
+     0,
+     100
+    ],
+    "random_eligible": [
+     0,
+     100
+    ],
+    "case": [
+     11,
+     544
+    ]
+   },
+   "methods": {
+    "v2": {
+     "flagged": 100,
+     "tp": 1,
+     "positives": 1680,
+     "precision": 0.01,
+     "precision_ci": [
+      0.0017673865655472645,
+      0.0544875247609346
+     ],
+     "recall": 0.0005952380952380953,
+     "recall_ci": [
+      0.00010507916544538472,
+      0.003364130764989877
+     ],
+     "lift": 2.3511845238095237,
+     "lift_ci": [
+      0.41554519405035945,
+      12.811022495859765
+     ]
+    },
+    "v1": {
+     "flagged": 100,
+     "tp": 1,
+     "positives": 1680,
+     "precision": 0.01,
+     "precision_ci": [
+      0.0017673865655472645,
+      0.0544875247609346
+     ],
+     "recall": 0.0005952380952380953,
+     "recall_ci": [
+      0.00010507916544538472,
+      0.003364130764989877
+     ],
+     "lift": 2.3511845238095237,
+     "lift_ci": [
+      0.41554519405035945,
+      12.811022495859765
+     ]
+    },
+    "random_all": {
+     "flagged": 100,
+     "tp": 0,
+     "positives": 1680,
+     "precision": 0.0,
+     "precision_ci": [
+      0.0,
+      0.03699480747600191
+     ],
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.0022814497515680804
+     ],
+     "lift": 0.0,
+     "lift_ci": [
+      0.0,
+      8.698161879888856
+     ]
+    },
+    "random_eligible": {
+     "flagged": 100,
+     "tp": 0,
+     "positives": 1680,
+     "precision": 0.0,
+     "precision_ci": [
+      0.0,
+      0.03699480747600191
+     ],
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.0022814497515680804
+     ],
+     "lift": 0.0,
+     "lift_ci": [
+      0.0,
+      8.698161879888856
+     ]
+    },
+    "case": {
+     "flagged": 544,
+     "tp": 11,
+     "positives": 1680,
+     "precision": 0.02022058823529412,
+     "precision_ci": [
+      0.011327540085090272,
+      0.03584229878804386
+     ],
+     "recall": 0.006547619047619048,
+     "recall_ci": [
+      0.0036599720374901074,
+      0.011686839681616962
+     ],
+     "lift": 4.754233412114846,
+     "lift_ci": [
+      2.6633136940896263,
+      8.427185820820558
+     ]
+    }
+   },
+   "eligible": 32598
+  },
+  {
+   "window_start": "2022/09/04 00:00",
+   "window_end": "2022/09/07 00:00",
+   "primary": true,
+   "edges": 1147005,
+   "accounts": 244221,
+   "positives": 1991,
+   "base_rate": 0.008152452082335261,
+   "raw": {
+    "v2": [
+     3,
+     100
+    ],
+    "v1": [
+     5,
+     100
+    ],
+    "random_all": [
+     1,
+     100
+    ],
+    "random_eligible": [
+     0,
+     100
+    ],
+    "case": [
+     16,
+     425
+    ]
+   },
+   "methods": {
+    "v2": {
+     "flagged": 100,
+     "tp": 3,
+     "positives": 1991,
+     "precision": 0.03,
+     "precision_ci": [
+      0.010254338223414816,
+      0.08452078080402699
+     ],
+     "recall": 0.0015067805123053742,
+     "recall_ci": [
+      0.0005125614550945748,
+      0.004420963091415785
+     ],
+     "lift": 3.6798744349573083,
+     "lift_ci": [
+      1.2578225691916576,
+      10.367528683445643
+     ]
+    },
+    "v1": {
+     "flagged": 100,
+     "tp": 5,
+     "positives": 1991,
+     "precision": 0.05,
+     "precision_ci": [
+      0.02154336145631356,
+      0.11175196527208817
+     ],
+     "recall": 0.0025113008538422904,
+     "recall_ci": [
+      0.0010731241005525172,
+      0.005865572184906938
+     ],
+     "lift": 6.13312405826218,
+     "lift_ci": [
+      2.6425621688710974,
+      13.707773335366472
+     ]
+    },
+    "random_all": {
+     "flagged": 100,
+     "tp": 1,
+     "positives": 1991,
+     "precision": 0.01,
+     "precision_ci": [
+      0.0017673865655472645,
+      0.0544875247609346
+     ],
+     "recall": 0.0005022601707684581,
+     "recall_ci": [
+      8.866447494038435e-05,
+      0.002839688332620878
+     ],
+     "lift": 1.226624811652436,
+     "lift_ci": [
+      0.21679202130814593,
+      6.683574979728886
+     ]
+    },
+    "random_eligible": {
+     "flagged": 100,
+     "tp": 0,
+     "positives": 1991,
+     "precision": 0.0,
+     "precision_ci": [
+      0.0,
+      0.03699480747600191
+     ],
+     "recall": 0.0,
+     "recall_ci": [
+      1.0842021724855044e-19,
+      0.0019257669380867127
+     ],
+     "lift": 0.0,
+     "lift_ci": [
+      0.0,
+      4.537874875236898
+     ]
+    },
+    "case": {
+     "flagged": 425,
+     "tp": 16,
+     "positives": 1991,
+     "precision": 0.03764705882352941,
+     "precision_ci": [
+      0.023303624956037466,
+      0.0602740876539332
+     ],
+     "recall": 0.00803616273229533,
+     "recall_ci": [
+      0.004952566582559617,
+      0.013014574267119876
+     ],
+     "lift": 4.617881643867994,
+     "lift_ci": [
+      2.8584804572518467,
+      7.3933691416028235
+     ]
+    }
+   },
+   "eligible": 17360
+  },
+  {
+   "window_start": "2022/09/07 00:00",
+   "window_end": "2022/09/10 00:00",
+   "primary": true,
+   "edges": 881101,
+   "accounts": 234280,
+   "positives": 1639,
+   "base_rate": 0.006995902339081441,
+   "raw": {
+    "v2": [
+     2,
+     100
+    ],
+    "v1": [
+     5,
+     100
+    ],
+    "random_all": [
+     2,
+     100
+    ],
+    "random_eligible": [
+     1,
+     100
+    ],
+    "case": [
+     13,
+     424
+    ]
+   },
+   "methods": {
+    "v2": {
+     "flagged": 100,
+     "tp": 2,
+     "positives": 1639,
+     "precision": 0.02,
+     "precision_ci": [
+      0.005501852234968185,
+      0.07001316294199365
+     ],
+     "recall": 0.0012202562538133007,
+     "recall_ci": [
+      0.00033469507895862163,
+      0.004438497905684572
+     ],
+     "lift": 2.858816351433801,
+     "lift_ci": [
+      0.7864392566249826,
+      10.007738751708526
+     ]
+    },
+    "v1": {
+     "flagged": 100,
+     "tp": 5,
+     "positives": 1639,
+     "precision": 0.05,
+     "precision_ci": [
+      0.02154336145631356,
+      0.11175196527208817
+     ],
+     "recall": 0.003050640634533252,
+     "recall_ci": [
+      0.0013037144573039027,
+      0.007121686993450692
+     ],
+     "lift": 7.147040878584503,
+     "lift_ci": [
+      3.0794256998078957,
+      15.973917281235398
+     ]
+    },
+    "random_all": {
+     "flagged": 100,
+     "tp": 2,
+     "positives": 1639,
+     "precision": 0.02,
+     "precision_ci": [
+      0.005501852234968185,
+      0.07001316294199365
+     ],
+     "recall": 0.0012202562538133007,
+     "recall_ci": [
+      0.00033469507895862163,
+      0.004438497905684572
+     ],
+     "lift": 2.858816351433801,
+     "lift_ci": [
+      0.7864392566249826,
+      10.007738751708526
+     ]
+    },
+    "random_eligible": {
+     "flagged": 100,
+     "tp": 1,
+     "positives": 1639,
+     "precision": 0.01,
+     "precision_ci": [
+      0.0017673865655472645,
+      0.0544875247609346
+     ],
+     "recall": 0.0006101281269066504,
+     "recall_ci": [
+      0.0001077079455690385,
+      0.003448082217037021
+     ],
+     "lift": 1.4294081757169006,
+     "lift_ci": [
+      0.2526316806445474,
+      7.788491336785698
+     ]
+    },
+    "case": {
+     "flagged": 424,
+     "tp": 13,
+     "positives": 1639,
+     "precision": 0.030660377358490566,
+     "precision_ci": [
+      0.01800393306248997,
+      0.051745245138040324
+     ],
+     "recall": 0.007931665649786455,
+     "recall_ci": [
+      0.00464112044309645,
+      0.01352350358395521
+     ],
+     "lift": 4.382619406679177,
+     "lift_ci": [
+      2.573496911458298,
+      7.396507645479004
+     ]
+    }
+   },
+   "eligible": 15169
+  },
+  {
+   "window_start": "2022/09/10 00:00",
+   "window_end": "2022/09/13 00:00",
+   "primary": false,
+   "edges": 302,
+   "accounts": 365,
+   "positives": 364,
+   "base_rate": 0.9972602739726028,
+   "raw": {
+    "v2": [
+     2,
+     2
+    ],
+    "v1": [
+     0,
+     0
+    ],
+    "random_all": [
+     100,
+     100
+    ],
+    "random_eligible": [
+     2,
+     2
+    ],
+    "case": [
+     8,
+     8
+    ]
+   },
+   "methods": {
+    "v2": {
+     "flagged": 2,
+     "tp": 2,
+     "positives": 364,
+     "precision": 1.0,
+     "precision_ci": [
+      0.34237195288961925,
+      1.0
+     ],
+     "recall": 0.005494505494505495,
+     "recall_ci": [
+      0.0015080554842362617,
+      0.01980981612136789
+     ],
+     "lift": 1.0027472527472527,
+     "lift_ci": [
+      0.34331253517777754,
+      1.0027472527472527
+     ]
+    },
+    "v1": {
+     "flagged": 0,
+     "tp": 0,
+     "positives": 364,
+     "precision": null,
+     "precision_ci": [
+      null,
+      null
+     ],
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.010443625734555309
+     ],
+     "lift": null,
+     "lift_ci": [
+      null,
+      null
+     ]
+    },
+    "random_all": {
+     "flagged": 100,
+     "tp": 100,
+     "positives": 364,
+     "precision": 1.0,
+     "precision_ci": [
+      0.9630051925239981,
+      0.9999999999999999
+     ],
+     "recall": 0.27472527472527475,
+     "recall_ci": [
+      0.23140038186892356,
+      0.32275553741807395
+     ],
+     "lift": 1.0027472527472527,
+     "lift_ci": [
+      0.9656508111847782,
+      1.0027472527472525
+     ]
+    },
+    "random_eligible": {
+     "flagged": 2,
+     "tp": 2,
+     "positives": 364,
+     "precision": 1.0,
+     "precision_ci": [
+      0.34237195288961925,
+      1.0
+     ],
+     "recall": 0.005494505494505495,
+     "recall_ci": [
+      0.0015080554842362617,
+      0.01980981612136789
+     ],
+     "lift": 1.0027472527472527,
+     "lift_ci": [
+      0.34331253517777754,
+      1.0027472527472527
+     ]
+    },
+    "case": {
+     "flagged": 8,
+     "tp": 8,
+     "positives": 364,
+     "precision": 1.0,
+     "precision_ci": [
+      0.6755843804891231,
+      1.0
+     ],
+     "recall": 0.02197802197802198,
+     "recall_ci": [
+      0.011177632219122949,
+      0.042762976999627736
+     ],
+     "lift": 1.0027472527472527,
+     "lift_ci": [
+      0.6774403815344229,
+      1.0027472527472527
+     ]
+    }
+   },
+   "eligible": 2
+  },
+  {
+   "window_start": "2022/09/13 00:00",
+   "window_end": "2022/09/16 00:00",
+   "primary": false,
+   "edges": 12,
+   "accounts": 17,
+   "positives": 17,
+   "base_rate": 1.0,
+   "raw": {
+    "v2": [
+     0,
+     0
+    ],
+    "v1": [
+     0,
+     0
+    ],
+    "random_all": [
+     17,
+     17
+    ],
+    "random_eligible": [
+     0,
+     0
+    ],
+    "case": [
+     0,
+     0
+    ]
+   },
+   "methods": {
+    "v2": {
+     "flagged": 0,
+     "tp": 0,
+     "positives": 17,
+     "precision": null,
+     "precision_ci": [
+      null,
+      null
+     ],
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.18432366037156456
+     ],
+     "lift": null,
+     "lift_ci": [
+      null,
+      null
+     ]
+    },
+    "v1": {
+     "flagged": 0,
+     "tp": 0,
+     "positives": 17,
+     "precision": null,
+     "precision_ci": [
+      null,
+      null
+     ],
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.18432366037156456
+     ],
+     "lift": null,
+     "lift_ci": [
+      null,
+      null
+     ]
+    },
+    "random_all": {
+     "flagged": 17,
+     "tp": 17,
+     "positives": 17,
+     "precision": 1.0,
+     "precision_ci": [
+      0.8156763396284354,
+      1.0
+     ],
+     "recall": 1.0,
+     "recall_ci": [
+      0.8156763396284354,
+      1.0
+     ],
+     "lift": 1.0,
+     "lift_ci": [
+      0.8156763396284354,
+      1.0
+     ]
+    },
+    "random_eligible": {
+     "flagged": 0,
+     "tp": 0,
+     "positives": 17,
+     "precision": null,
+     "precision_ci": [
+      null,
+      null
+     ],
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.18432366037156456
+     ],
+     "lift": null,
+     "lift_ci": [
+      null,
+      null
+     ]
+    },
+    "case": {
+     "flagged": 0,
+     "tp": 0,
+     "positives": 17,
+     "precision": null,
+     "precision_ci": [
+      null,
+      null
+     ],
+     "recall": 0.0,
+     "recall_ci": [
+      0.0,
+      0.18432366037156456
+     ],
+     "lift": null,
+     "lift_ci": [
+      null,
+      null
+     ]
+    }
+   },
+   "eligible": 0
+  }
+ ],
+ "pooled_primary": {
+  "windows": [
+   "2022/09/01 00:00",
+   "2022/09/04 00:00",
+   "2022/09/07 00:00"
+  ],
+  "accounts": 873500,
+  "positives": 5310,
+  "base_rate": 0.006078992558672009,
+  "methods": {
+   "v2": {
+    "flagged": 300,
+    "tp": 6,
+    "positives": 5310,
+    "precision": 0.02,
+    "precision_ci": [
+     0.009197506067771085,
+     0.042940186730055147
+    ],
+    "recall": 0.0011299435028248588,
+    "recall_ci": [
+     0.0005179558321512698,
+     0.002463239542584778
+    ],
+    "lift": 3.290018832391714,
+    "lift_ci": [
+     1.5129984087001964,
+     7.06370115041491
+    ]
+   },
+   "v1": {
+    "flagged": 300,
+    "tp": 11,
+    "positives": 5310,
+    "precision": 0.03666666666666667,
+    "precision_ci": [
+     0.02059509146818067,
+     0.06445448699638771
+    ],
+    "recall": 0.002071563088512241,
+    "recall_ci": [
+     0.0011571352207228047,
+     0.0037059378524376746
+    ],
+    "lift": 6.031701192718142,
+    "lift_ci": [
+     3.387911939257216,
+     10.60282380251312
+    ]
+   },
+   "random_all": {
+    "flagged": 300,
+    "tp": 3,
+    "positives": 5310,
+    "precision": 0.01,
+    "precision_ci": [
+     0.0034065567627181124,
+     0.028984004635062833
+    ],
+    "recall": 0.0005649717514124294,
+    "recall_ci": [
+     0.0001921560860402425,
+     0.0016599126696411463
+    ],
+    "lift": 1.645009416195857,
+    "lift_ci": [
+     0.560381795147697,
+     4.7678960543742726
+    ]
+   },
+   "random_eligible": {
+    "flagged": 300,
+    "tp": 1,
+    "positives": 5310,
+    "precision": 0.0033333333333333335,
+    "precision_ci": [
+     0.0005886425761407379,
+     0.018637164554943353
+    ],
+    "recall": 0.00018832391713747646,
+    "recall_ci": [
+     3.324371406599402e-05,
+     0.001066073962245622
+    ],
+    "lift": 0.5483364720652857,
+    "lift_ci": [
+     0.09683225805253005,
+     3.065831118407348
+    ]
+   },
+   "case": {
+    "flagged": 1393,
+    "tp": 40,
+    "positives": 5310,
+    "precision": 0.028715003589375447,
+    "precision_ci": [
+     0.021157637250476057,
+     0.03886463012758599
+    ],
+    "recall": 0.007532956685499058,
+    "recall_ci": [
+     0.005537041798874197,
+     0.010240921925147984
+    ],
+    "lift": 4.723645129062044,
+    "lift_ci": [
+     3.4804512501489335,
+     6.393268251684814
+    ]
+   }
+  }
+ },
+ "pooled_all": {
+  "windows": [
+   "2022/09/01 00:00",
+   "2022/09/04 00:00",
+   "2022/09/07 00:00",
+   "2022/09/10 00:00",
+   "2022/09/13 00:00"
+  ],
+  "accounts": 873882,
+  "positives": 5691,
+  "base_rate": 0.006512320885428468,
+  "methods": {
+   "v2": {
+    "flagged": 302,
+    "tp": 8,
+    "positives": 5691,
+    "precision": 0.026490066225165563,
+    "precision_ci": [
+     0.013482618409934123,
+     0.05139279422196422
+    ],
+    "recall": 0.0014057283429977157,
+    "recall_ci": [
+     0.000712475156890138,
+     0.0027716603807866258
+    ],
+    "lift": 4.067684423296456,
+    "lift_ci": [
+     2.0703246426480497,
+     7.89162498687024
+    ]
+   },
+   "v1": {
+    "flagged": 300,
+    "tp": 11,
+    "positives": 5691,
+    "precision": 0.03666666666666667,
+    "precision_ci": [
+     0.02059509146818067,
+     0.06445448699638771
+    ],
+    "recall": 0.001932876471621859,
+    "recall_ci": [
+     0.0010796438269464878,
+     0.003458076765668415
+    ],
+    "lift": 5.630353189246178,
+    "lift_ci": [
+     3.1624810617460306,
+     9.897314356945579
+    ]
+   },
+   "random_all": {
+    "flagged": 417,
+    "tp": 120,
+    "positives": 5691,
+    "precision": 0.28776978417266186,
+    "precision_ci": [
+     0.24640941336229935,
+     0.3330047890359427
+    ],
+    "recall": 0.021085925144965736,
+    "recall_ci": [
+     0.017663526319433104,
+     0.025154451269267526
+    ],
+    "lift": 44.188514238688114,
+    "lift_ci": [
+     37.83741890140096,
+     51.13457934498466
+    ]
+   },
+   "random_eligible": {
+    "flagged": 302,
+    "tp": 3,
+    "positives": 5691,
+    "precision": 0.009933774834437087,
+    "precision_ci": [
+     0.0033839590472768636,
+     0.028794789690631914
+    ],
+    "recall": 0.0005271481286241434,
+    "recall_ci": [
+     0.0001792905204112984,
+     0.0015488699257019001
+    ],
+    "lift": 1.525381658736171,
+    "lift_ci": [
+     0.5196241258394658,
+     4.421586435499701
+    ]
+   },
+   "case": {
+    "flagged": 1401,
+    "tp": 48,
+    "positives": 5691,
+    "precision": 0.034261241970021415,
+    "precision_ci": [
+     0.025937900099075473,
+     0.045131749319051104
+    ],
+    "recall": 0.008434370057986295,
+    "recall_ci": [
+     0.006367721396710019,
+     0.01116421487347527
+    ],
+    "lift": 5.26098799073032,
+    "lift_ci": [
+     3.982896505777591,
+     6.930209692221229
+    ]
+   }
+  }
+ },
+ "v2_top_by_window": {
+  "2022/09/01 00:00": [
+   {
+    "acc": "8117230A0",
+    "deg": 4,
+    "pt_ratio": 0.9981227972546838,
+    "relay_share": 1.0,
+    "score": 0.9981227972546838,
+    "n_relay": 1,
+    "min_dwell": 900,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "810B1B970",
+    "deg": 3,
+    "pt_ratio": 0.9972262905200677,
+    "relay_share": 1.0,
+    "score": 0.9972262905200678,
+    "n_relay": 3,
+    "min_dwell": 60,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "813493B40",
+    "deg": 2,
+    "pt_ratio": 0.9956593308138765,
+    "relay_share": 1.0,
+    "score": 0.9956593308138765,
+    "n_relay": 2,
+    "min_dwell": 900,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "806279820",
+    "deg": 5,
+    "pt_ratio": 0.9927857596175336,
+    "relay_share": 1.0,
+    "score": 0.9927857596175336,
+    "n_relay": 3,
+    "min_dwell": 840,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80EE26390",
+    "deg": 3,
+    "pt_ratio": 0.9926427110721591,
+    "relay_share": 1.0,
+    "score": 0.992642711072159,
+    "n_relay": 1,
+    "min_dwell": 2460,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80997EBB0",
+    "deg": 3,
+    "pt_ratio": 0.9898466186381593,
+    "relay_share": 1.0,
+    "score": 0.9898466186381593,
+    "n_relay": 1,
+    "min_dwell": 480,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "803A6CEB0",
+    "deg": 2,
+    "pt_ratio": 0.9843301388149032,
+    "relay_share": 1.0,
+    "score": 0.9843301388149032,
+    "n_relay": 3,
+    "min_dwell": 480,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "802105D40",
+    "deg": 4,
+    "pt_ratio": 0.9827568877522532,
+    "relay_share": 0.9999999999999999,
+    "score": 0.9827568877522531,
+    "n_relay": 4,
+    "min_dwell": 1380,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "811458B00",
+    "deg": 3,
+    "pt_ratio": 0.9822311892662319,
+    "relay_share": 1.0,
+    "score": 0.9822311892662319,
+    "n_relay": 3,
+    "min_dwell": 3060,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80E86F0F0",
+    "deg": 3,
+    "pt_ratio": 0.9818977350720658,
+    "relay_share": 1.0,
+    "score": 0.9818977350720658,
+    "n_relay": 1,
+    "min_dwell": 1740,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80E8C4FE0",
+    "deg": 3,
+    "pt_ratio": 0.9815678905000981,
+    "relay_share": 1.0,
+    "score": 0.9815678905000981,
+    "n_relay": 1,
+    "min_dwell": 0,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "803BAFDE0",
+    "deg": 8,
+    "pt_ratio": 0.9917443798639253,
+    "relay_share": 0.9891267984285824,
+    "score": 0.9809609433143442,
+    "n_relay": 4,
+    "min_dwell": 2940,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8062F4AF0",
+    "deg": 4,
+    "pt_ratio": 0.9792498888831965,
+    "relay_share": 1.0,
+    "score": 0.9792498888831965,
+    "n_relay": 3,
+    "min_dwell": 60,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80892CBF0",
+    "deg": 2,
+    "pt_ratio": 0.9781822958992699,
+    "relay_share": 1.0,
+    "score": 0.9781822958992697,
+    "n_relay": 2,
+    "min_dwell": 1860,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8020A8E80",
+    "deg": 5,
+    "pt_ratio": 0.9780257162426645,
+    "relay_share": 1.0,
+    "score": 0.9780257162426645,
+    "n_relay": 2,
+    "min_dwell": 1440,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80A97A620",
+    "deg": 3,
+    "pt_ratio": 0.9753683788825319,
+    "relay_share": 1.0,
+    "score": 0.9753683788825319,
+    "n_relay": 1,
+    "min_dwell": 1020,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8017D7AF0",
+    "deg": 4,
+    "pt_ratio": 0.9943565521874659,
+    "relay_share": 0.980606619012944,
+    "score": 0.9750726167339189,
+    "n_relay": 1,
+    "min_dwell": 2520,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80136C2A0",
+    "deg": 2,
+    "pt_ratio": 0.9741584150361053,
+    "relay_share": 1.0,
+    "score": 0.9741584150361053,
+    "n_relay": 2,
+    "min_dwell": 240,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "802110E50",
+    "deg": 3,
+    "pt_ratio": 0.9731043990851953,
+    "relay_share": 1.0,
+    "score": 0.9731043990851953,
+    "n_relay": 1,
+    "min_dwell": 120,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80EBB5550",
+    "deg": 3,
+    "pt_ratio": 0.971075875378078,
+    "relay_share": 1.0,
+    "score": 0.971075875378078,
+    "n_relay": 4,
+    "min_dwell": 2520,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "809407760",
+    "deg": 2,
+    "pt_ratio": 0.968596685180992,
+    "relay_share": 1.0,
+    "score": 0.968596685180992,
+    "n_relay": 1,
+    "min_dwell": 360,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "812426720",
+    "deg": 3,
+    "pt_ratio": 0.9683363690063634,
+    "relay_share": 1.0,
+    "score": 0.9683363690063634,
+    "n_relay": 2,
+    "min_dwell": 120,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "812675B80",
+    "deg": 2,
+    "pt_ratio": 0.96428262122556,
+    "relay_share": 1.0,
+    "score": 0.96428262122556,
+    "n_relay": 1,
+    "min_dwell": 300,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80EFA97E0",
+    "deg": 3,
+    "pt_ratio": 0.9637043953486443,
+    "relay_share": 1.0,
+    "score": 0.9637043953486442,
+    "n_relay": 1,
+    "min_dwell": 300,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80568B3E0",
+    "deg": 4,
+    "pt_ratio": 0.9632374401111488,
+    "relay_share": 1.0,
+    "score": 0.9632374401111486,
+    "n_relay": 2,
+    "min_dwell": 1500,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80A338A00",
+    "deg": 4,
+    "pt_ratio": 0.9700075559866457,
+    "relay_share": 0.9921715540260794,
+    "score": 0.9624139042403095,
+    "n_relay": 1,
+    "min_dwell": 3360,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "812531D60",
+    "deg": 2,
+    "pt_ratio": 0.9586073825503356,
+    "relay_share": 1.0,
+    "score": 0.9586073825503356,
+    "n_relay": 1,
+    "min_dwell": 180,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8004D6E50",
+    "deg": 2,
+    "pt_ratio": 0.9582536080860963,
+    "relay_share": 1.0,
+    "score": 0.9582536080860963,
+    "n_relay": 1,
+    "min_dwell": 780,
+    "is_laundering_gt": true
+   },
+   {
+    "acc": "8063C3350",
+    "deg": 4,
+    "pt_ratio": 0.9582074723378692,
+    "relay_share": 1.0,
+    "score": 0.9582074723378692,
+    "n_relay": 2,
+    "min_dwell": 3180,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8062BAA00",
+    "deg": 3,
+    "pt_ratio": 0.9538233636484026,
+    "relay_share": 1.0000000000000002,
+    "score": 0.9538233636484027,
+    "n_relay": 3,
+    "min_dwell": 120,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "805CC8010",
+    "deg": 2,
+    "pt_ratio": 0.9516890942981896,
+    "relay_share": 1.0,
+    "score": 0.9516890942981896,
+    "n_relay": 1,
+    "min_dwell": 2040,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8075C81A0",
+    "deg": 4,
+    "pt_ratio": 0.9502830708595669,
+    "relay_share": 1.0,
+    "score": 0.9502830708595669,
+    "n_relay": 4,
+    "min_dwell": 2220,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80965BB70",
+    "deg": 5,
+    "pt_ratio": 0.9563484283400294,
+    "relay_share": 0.992360163754061,
+    "score": 0.9490420829534504,
+    "n_relay": 1,
+    "min_dwell": 2880,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "807580370",
+    "deg": 3,
+    "pt_ratio": 0.9490175826086114,
+    "relay_share": 1.0,
+    "score": 0.9490175826086114,
+    "n_relay": 3,
+    "min_dwell": 900,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "803776860",
+    "deg": 4,
+    "pt_ratio": 0.9486677397786901,
+    "relay_share": 1.0000000000000002,
+    "score": 0.9486677397786902,
+    "n_relay": 10,
+    "min_dwell": 420,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80273B050",
+    "deg": 4,
+    "pt_ratio": 0.9479782533706254,
+    "relay_share": 0.9948288747146129,
+    "score": 0.9430761390546235,
+    "n_relay": 3,
+    "min_dwell": 1740,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "806929650",
+    "deg": 3,
+    "pt_ratio": 0.9428188824810492,
+    "relay_share": 1.0,
+    "score": 0.9428188824810492,
+    "n_relay": 3,
+    "min_dwell": 420,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8059E4C90",
+    "deg": 5,
+    "pt_ratio": 0.9452777699016346,
+    "relay_share": 0.9970726079779221,
+    "score": 0.942510571299377,
+    "n_relay": 3,
+    "min_dwell": 0,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "81129E2D0",
+    "deg": 3,
+    "pt_ratio": 0.9408278690740816,
+    "relay_share": 1.0,
+    "score": 0.9408278690740817,
+    "n_relay": 1,
+    "min_dwell": 1020,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80B3FF800",
+    "deg": 2,
+    "pt_ratio": 0.9388713690737559,
+    "relay_share": 1.0,
+    "score": 0.9388713690737559,
+    "n_relay": 1,
+    "min_dwell": 1140,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80D801E20",
+    "deg": 3,
+    "pt_ratio": 0.9368995501733078,
+    "relay_share": 1.0,
+    "score": 0.9368995501733078,
+    "n_relay": 1,
+    "min_dwell": 2880,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "800C7DBD0",
+    "deg": 3,
+    "pt_ratio": 0.9331503225683673,
+    "relay_share": 1.0,
+    "score": 0.9331503225683673,
+    "n_relay": 1,
+    "min_dwell": 3480,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8043E9E70",
+    "deg": 6,
+    "pt_ratio": 0.9642407210000968,
+    "relay_share": 0.9675636570684542,
+    "score": 0.9329642783051766,
+    "n_relay": 4,
+    "min_dwell": 120,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80328ED80",
+    "deg": 5,
+    "pt_ratio": 0.9332631872243234,
+    "relay_share": 0.9988995059721558,
+    "score": 0.9322361366603763,
+    "n_relay": 5,
+    "min_dwell": 1380,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "809898980",
+    "deg": 3,
+    "pt_ratio": 0.9302091176189103,
+    "relay_share": 1.0,
+    "score": 0.9302091176189103,
+    "n_relay": 2,
+    "min_dwell": 240,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "813C84971",
+    "deg": 2,
+    "pt_ratio": 0.9281308373949076,
+    "relay_share": 1.0,
+    "score": 0.9281308373949076,
+    "n_relay": 2,
+    "min_dwell": 600,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80A6BAC50",
+    "deg": 7,
+    "pt_ratio": 0.973388578814109,
+    "relay_share": 0.9507513145938804,
+    "score": 0.9254504709181831,
+    "n_relay": 5,
+    "min_dwell": 960,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "807F248A0",
+    "deg": 3,
+    "pt_ratio": 0.9252881674304512,
+    "relay_share": 1.0,
+    "score": 0.9252881674304512,
+    "n_relay": 2,
+    "min_dwell": 540,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80A34EF50",
+    "deg": 3,
+    "pt_ratio": 0.9251352308864235,
+    "relay_share": 1.0,
+    "score": 0.9251352308864235,
+    "n_relay": 4,
+    "min_dwell": 2040,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "806BA6400",
+    "deg": 4,
+    "pt_ratio": 0.9417455934822637,
+    "relay_share": 0.9819384956600359,
+    "score": 0.9247362513584417,
+    "n_relay": 3,
+    "min_dwell": 1260,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80D140A70",
+    "deg": 3,
+    "pt_ratio": 0.9237921131211266,
+    "relay_share": 1.0,
+    "score": 0.9237921131211266,
+    "n_relay": 2,
+    "min_dwell": 1380,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "804BDEEE0",
+    "deg": 4,
+    "pt_ratio": 0.9205775776205222,
+    "relay_share": 1.0,
+    "score": 0.9205775776205222,
+    "n_relay": 1,
+    "min_dwell": 2820,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "811CD0A40",
+    "deg": 3,
+    "pt_ratio": 0.9186206090457814,
+    "relay_share": 1.0,
+    "score": 0.9186206090457814,
+    "n_relay": 3,
+    "min_dwell": 0,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "804BEC480",
+    "deg": 2,
+    "pt_ratio": 0.9173319957207043,
+    "relay_share": 1.0,
+    "score": 0.9173319957207043,
+    "n_relay": 3,
+    "min_dwell": 2340,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80E7A2690",
+    "deg": 3,
+    "pt_ratio": 0.9157207608334322,
+    "relay_share": 1.0,
+    "score": 0.9157207608334322,
+    "n_relay": 3,
+    "min_dwell": 300,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "810140DB0",
+    "deg": 6,
+    "pt_ratio": 0.9469513899784402,
+    "relay_share": 0.9611484851608934,
+    "score": 0.9101608939987802,
+    "n_relay": 7,
+    "min_dwell": 360,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "805D18BA0",
+    "deg": 3,
+    "pt_ratio": 0.9083606293393358,
+    "relay_share": 1.0,
+    "score": 0.9083606293393358,
+    "n_relay": 2,
+    "min_dwell": 2400,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "805BCBF80",
+    "deg": 6,
+    "pt_ratio": 0.9221057761774002,
+    "relay_share": 0.9808490622242285,
+    "score": 0.9044465858351473,
+    "n_relay": 3,
+    "min_dwell": 120,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "81010EB30",
+    "deg": 3,
+    "pt_ratio": 0.904051804660743,
+    "relay_share": 1.0,
+    "score": 0.9040518046607431,
+    "n_relay": 3,
+    "min_dwell": 3120,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "811C75450",
+    "deg": 3,
+    "pt_ratio": 0.8935002741123967,
+    "relay_share": 1.0,
+    "score": 0.8935002741123967,
+    "n_relay": 2,
+    "min_dwell": 240,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80C0EB790",
+    "deg": 3,
+    "pt_ratio": 0.8934594269096275,
+    "relay_share": 1.0,
+    "score": 0.8934594269096275,
+    "n_relay": 2,
+    "min_dwell": 1260,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80FF65030",
+    "deg": 6,
+    "pt_ratio": 0.975943449731945,
+    "relay_share": 0.9136988263542463,
+    "score": 0.8917183846081925,
+    "n_relay": 8,
+    "min_dwell": 60,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80ED684B0",
+    "deg": 3,
+    "pt_ratio": 0.8910542951181836,
+    "relay_share": 1.0,
+    "score": 0.8910542951181836,
+    "n_relay": 3,
+    "min_dwell": 2100,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8037FE4C0",
+    "deg": 3,
+    "pt_ratio": 0.8910339427768437,
+    "relay_share": 1.0,
+    "score": 0.8910339427768437,
+    "n_relay": 2,
+    "min_dwell": 2220,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80F375E90",
+    "deg": 3,
+    "pt_ratio": 0.8909473132998552,
+    "relay_share": 1.0,
+    "score": 0.8909473132998552,
+    "n_relay": 3,
+    "min_dwell": 2760,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8079A3640",
+    "deg": 4,
+    "pt_ratio": 0.9011985838150706,
+    "relay_share": 0.9878636362140699,
+    "score": 0.8902613099585259,
+    "n_relay": 1,
+    "min_dwell": 360,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "81329D500",
+    "deg": 3,
+    "pt_ratio": 0.8897333546223855,
+    "relay_share": 1.0,
+    "score": 0.8897333546223855,
+    "n_relay": 1,
+    "min_dwell": 1140,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80689D650",
+    "deg": 3,
+    "pt_ratio": 0.8893016863877761,
+    "relay_share": 1.0000000000000002,
+    "score": 0.8893016863877762,
+    "n_relay": 6,
+    "min_dwell": 0,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "803E1E790",
+    "deg": 4,
+    "pt_ratio": 0.9857663955231929,
+    "relay_share": 0.9020845645699688,
+    "score": 0.889244649673247,
+    "n_relay": 2,
+    "min_dwell": 1800,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "809A43460",
+    "deg": 6,
+    "pt_ratio": 0.8870470239241063,
+    "relay_share": 1.0,
+    "score": 0.8870470239241063,
+    "n_relay": 4,
+    "min_dwell": 1440,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "806D796B0",
+    "deg": 4,
+    "pt_ratio": 0.8858499085838766,
+    "relay_share": 1.0,
+    "score": 0.8858499085838766,
+    "n_relay": 1,
+    "min_dwell": 360,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "807BEB380",
+    "deg": 3,
+    "pt_ratio": 0.8852217408780313,
+    "relay_share": 1.0,
+    "score": 0.8852217408780313,
+    "n_relay": 1,
+    "min_dwell": 2460,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80467CFC0",
+    "deg": 4,
+    "pt_ratio": 0.9961165890481306,
+    "relay_share": 0.8882950254129003,
+    "score": 0.8848454107827207,
+    "n_relay": 1,
+    "min_dwell": 3180,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8124AABC0",
+    "deg": 4,
+    "pt_ratio": 0.8842604638273238,
+    "relay_share": 0.9985849410664787,
+    "score": 0.8830091831584252,
+    "n_relay": 1,
+    "min_dwell": 2220,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "806B7A450",
+    "deg": 4,
+    "pt_ratio": 0.8827002022681628,
+    "relay_share": 1.0,
+    "score": 0.8827002022681628,
+    "n_relay": 1,
+    "min_dwell": 780,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "806769D00",
+    "deg": 2,
+    "pt_ratio": 0.8814154888798336,
+    "relay_share": 1.0,
+    "score": 0.8814154888798336,
+    "n_relay": 4,
+    "min_dwell": 360,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80946B930",
+    "deg": 5,
+    "pt_ratio": 0.9325526890069087,
+    "relay_share": 0.9434442140034162,
+    "score": 0.879811438696895,
+    "n_relay": 1,
+    "min_dwell": 240,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8107BF370",
+    "deg": 4,
+    "pt_ratio": 0.9527184144208154,
+    "relay_share": 0.9234026345700928,
+    "score": 0.8797426938796223,
+    "n_relay": 3,
+    "min_dwell": 120,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80BB19060",
+    "deg": 3,
+    "pt_ratio": 0.8793055639644002,
+    "relay_share": 1.0,
+    "score": 0.8793055639644002,
+    "n_relay": 1,
+    "min_dwell": 780,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80803D940",
+    "deg": 6,
+    "pt_ratio": 0.8797366479411927,
+    "relay_share": 0.996885748781108,
+    "score": 0.8769969270130379,
+    "n_relay": 4,
+    "min_dwell": 240,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80DBAC0F0",
+    "deg": 2,
+    "pt_ratio": 0.8768388394968694,
+    "relay_share": 1.0,
+    "score": 0.8768388394968694,
+    "n_relay": 2,
+    "min_dwell": 2700,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80C1CBD60",
+    "deg": 5,
+    "pt_ratio": 0.9226772202947858,
+    "relay_share": 0.9502298486230426,
+    "score": 0.8767554353686441,
+    "n_relay": 3,
+    "min_dwell": 420,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80260AA80",
+    "deg": 7,
+    "pt_ratio": 0.8801445133507373,
+    "relay_share": 0.9958995674843264,
+    "score": 0.8765355401697023,
+    "n_relay": 5,
+    "min_dwell": 300,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "802AFCD50",
+    "deg": 4,
+    "pt_ratio": 0.8711048841696731,
+    "relay_share": 1.0,
+    "score": 0.8711048841696731,
+    "n_relay": 1,
+    "min_dwell": 1080,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "805A91980",
+    "deg": 4,
+    "pt_ratio": 0.9583308389601142,
+    "relay_share": 0.9067550862057628,
+    "score": 0.8689713624949194,
+    "n_relay": 2,
+    "min_dwell": 3360,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "807D7C640",
+    "deg": 4,
+    "pt_ratio": 0.8684983767722531,
+    "relay_share": 1.0,
+    "score": 0.8684983767722532,
+    "n_relay": 1,
+    "min_dwell": 2400,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80D198960",
+    "deg": 3,
+    "pt_ratio": 0.8677277716794731,
+    "relay_share": 1.0,
+    "score": 0.8677277716794731,
+    "n_relay": 1,
+    "min_dwell": 600,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "800FC3F70",
+    "deg": 2,
+    "pt_ratio": 0.8661567877629063,
+    "relay_share": 1.0,
+    "score": 0.8661567877629063,
+    "n_relay": 1,
+    "min_dwell": 780,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80B1A0F60",
+    "deg": 5,
+    "pt_ratio": 0.8643223692091071,
+    "relay_share": 1.0,
+    "score": 0.8643223692091071,
+    "n_relay": 2,
+    "min_dwell": 420,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80B502070",
+    "deg": 3,
+    "pt_ratio": 0.864169031879602,
+    "relay_share": 1.0,
+    "score": 0.864169031879602,
+    "n_relay": 3,
+    "min_dwell": 1020,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8060678F0",
+    "deg": 3,
+    "pt_ratio": 0.8628531909706503,
+    "relay_share": 1.0,
+    "score": 0.8628531909706503,
+    "n_relay": 2,
+    "min_dwell": 2820,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80D2FB530",
+    "deg": 3,
+    "pt_ratio": 0.8604654319702802,
+    "relay_share": 1.0,
+    "score": 0.8604654319702801,
+    "n_relay": 1,
+    "min_dwell": 2340,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8027CD110",
+    "deg": 7,
+    "pt_ratio": 0.8715581040346267,
+    "relay_share": 0.9864179063571634,
+    "score": 0.8597205202504553,
+    "n_relay": 3,
+    "min_dwell": 1080,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80D675ED0",
+    "deg": 5,
+    "pt_ratio": 0.8878643906477925,
+    "relay_share": 0.9682605558042862,
+    "score": 0.8596840683674655,
+    "n_relay": 2,
+    "min_dwell": 1320,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "800F6EC70",
+    "deg": 4,
+    "pt_ratio": 0.8580878159691523,
+    "relay_share": 1.0,
+    "score": 0.8580878159691523,
+    "n_relay": 4,
+    "min_dwell": 840,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8015ACD60",
+    "deg": 8,
+    "pt_ratio": 0.8740165815187309,
+    "relay_share": 0.9811893699415773,
+    "score": 0.8575757789388548,
+    "n_relay": 10,
+    "min_dwell": 0,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80A4AF070",
+    "deg": 2,
+    "pt_ratio": 0.8574187659187903,
+    "relay_share": 1.0,
+    "score": 0.8574187659187903,
+    "n_relay": 4,
+    "min_dwell": 1380,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "807004160",
+    "deg": 4,
+    "pt_ratio": 0.962783537626824,
+    "relay_share": 0.8902981664603767,
+    "score": 0.8571644182473966,
+    "n_relay": 3,
+    "min_dwell": 2460,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80E5CCB70",
+    "deg": 3,
+    "pt_ratio": 0.8544860748022778,
+    "relay_share": 1.0,
+    "score": 0.8544860748022778,
+    "n_relay": 1,
+    "min_dwell": 1920,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80CDEEE80",
+    "deg": 4,
+    "pt_ratio": 0.9155379896596132,
+    "relay_share": 0.9305551787029832,
+    "score": 0.8519586175770714,
+    "n_relay": 4,
+    "min_dwell": 780,
+    "is_laundering_gt": false
+   }
+  ],
+  "2022/09/04 00:00": [
+   {
+    "acc": "811BE0300",
+    "deg": 3,
+    "pt_ratio": 0.9665191750905223,
+    "relay_share": 1.0,
+    "score": 0.9665191750905222,
+    "n_relay": 1,
+    "min_dwell": 2100,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80DE5AFC0",
+    "deg": 2,
+    "pt_ratio": 0.9601742020514584,
+    "relay_share": 1.0,
+    "score": 0.9601742020514584,
+    "n_relay": 1,
+    "min_dwell": 1500,
+    "is_laundering_gt": true
+   },
+   {
+    "acc": "8097335D0",
+    "deg": 3,
+    "pt_ratio": 0.9565271810486199,
+    "relay_share": 1.0,
+    "score": 0.9565271810486199,
+    "n_relay": 2,
+    "min_dwell": 360,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8072BFC60",
+    "deg": 2,
+    "pt_ratio": 0.95091385049098,
+    "relay_share": 1.0,
+    "score": 0.95091385049098,
+    "n_relay": 1,
+    "min_dwell": 180,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8007075D0",
+    "deg": 2,
+    "pt_ratio": 0.9434314074967779,
+    "relay_share": 1.0,
+    "score": 0.9434314074967779,
+    "n_relay": 4,
+    "min_dwell": 180,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8092960C0",
+    "deg": 4,
+    "pt_ratio": 0.9376205787781351,
+    "relay_share": 1.0,
+    "score": 0.9376205787781351,
+    "n_relay": 1,
+    "min_dwell": 1560,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "805998650",
+    "deg": 2,
+    "pt_ratio": 0.9146892333420251,
+    "relay_share": 1.0,
+    "score": 0.9146892333420251,
+    "n_relay": 1,
+    "min_dwell": 1680,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80ABCF770",
+    "deg": 2,
+    "pt_ratio": 0.8846099993258416,
+    "relay_share": 1.0,
+    "score": 0.8846099993258416,
+    "n_relay": 1,
+    "min_dwell": 2280,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "813677310",
+    "deg": 2,
+    "pt_ratio": 0.882529985175868,
+    "relay_share": 1.0,
+    "score": 0.882529985175868,
+    "n_relay": 1,
+    "min_dwell": 1320,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80FC7E1A0",
+    "deg": 3,
+    "pt_ratio": 0.8798192166052896,
+    "relay_share": 1.0,
+    "score": 0.8798192166052896,
+    "n_relay": 1,
+    "min_dwell": 1560,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "804880BB0",
+    "deg": 2,
+    "pt_ratio": 0.874944899938288,
+    "relay_share": 1.0,
+    "score": 0.874944899938288,
+    "n_relay": 1,
+    "min_dwell": 840,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "800289800",
+    "deg": 4,
+    "pt_ratio": 0.9436578937087943,
+    "relay_share": 0.9245769209851634,
+    "score": 0.8724843098286217,
+    "n_relay": 1,
+    "min_dwell": 3060,
+    "is_laundering_gt": true
+   },
+   {
+    "acc": "801459E30",
+    "deg": 3,
+    "pt_ratio": 0.884682311154849,
+    "relay_share": 0.9845563181398462,
+    "score": 0.871019558994068,
+    "n_relay": 4,
+    "min_dwell": 1920,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80C14E920",
+    "deg": 2,
+    "pt_ratio": 0.8701777752964915,
+    "relay_share": 1.0,
+    "score": 0.8701777752964915,
+    "n_relay": 1,
+    "min_dwell": 2640,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "808F7AF30",
+    "deg": 2,
+    "pt_ratio": 0.8645830618043426,
+    "relay_share": 1.0,
+    "score": 0.8645830618043426,
+    "n_relay": 1,
+    "min_dwell": 1680,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80E16DB30",
+    "deg": 2,
+    "pt_ratio": 0.8517311238077894,
+    "relay_share": 1.0,
+    "score": 0.8517311238077895,
+    "n_relay": 1,
+    "min_dwell": 1800,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80DE2CF10",
+    "deg": 2,
+    "pt_ratio": 0.8299590218752659,
+    "relay_share": 1.0,
+    "score": 0.8299590218752659,
+    "n_relay": 1,
+    "min_dwell": 1800,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "81184AA70",
+    "deg": 3,
+    "pt_ratio": 0.8211488171442787,
+    "relay_share": 1.0,
+    "score": 0.8211488171442787,
+    "n_relay": 1,
+    "min_dwell": 1320,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80C5F5060",
+    "deg": 2,
+    "pt_ratio": 0.8118225519533869,
+    "relay_share": 1.0,
+    "score": 0.8118225519533869,
+    "n_relay": 1,
+    "min_dwell": 600,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80B8270C0",
+    "deg": 2,
+    "pt_ratio": 0.8048837461146529,
+    "relay_share": 1.0,
+    "score": 0.8048837461146529,
+    "n_relay": 1,
+    "min_dwell": 180,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "803E1A880",
+    "deg": 3,
+    "pt_ratio": 0.8563759396714161,
+    "relay_share": 0.9206310957664914,
+    "score": 0.7884063197277545,
+    "n_relay": 1,
+    "min_dwell": 3600,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80B6ABEF0",
+    "deg": 3,
+    "pt_ratio": 0.7844582309304586,
+    "relay_share": 1.0,
+    "score": 0.7844582309304586,
+    "n_relay": 1,
+    "min_dwell": 2880,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "804F092E0",
+    "deg": 2,
+    "pt_ratio": 0.7841090989635502,
+    "relay_share": 1.0,
+    "score": 0.7841090989635502,
+    "n_relay": 1,
+    "min_dwell": 1320,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "802FE8ED0",
+    "deg": 2,
+    "pt_ratio": 0.775128706329323,
+    "relay_share": 1.0,
+    "score": 0.775128706329323,
+    "n_relay": 1,
+    "min_dwell": 3180,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "800A72290",
+    "deg": 2,
+    "pt_ratio": 0.7660290254736493,
+    "relay_share": 1.0,
+    "score": 0.7660290254736493,
+    "n_relay": 1,
+    "min_dwell": 180,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "800C3BC40",
+    "deg": 3,
+    "pt_ratio": 0.7623117985217628,
+    "relay_share": 1.0,
+    "score": 0.7623117985217628,
+    "n_relay": 4,
+    "min_dwell": 1200,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8014C0040",
+    "deg": 4,
+    "pt_ratio": 0.780835129010947,
+    "relay_share": 0.9710044886795132,
+    "score": 0.7581944151882763,
+    "n_relay": 6,
+    "min_dwell": 0,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80CFC7280",
+    "deg": 5,
+    "pt_ratio": 0.8239522614785421,
+    "relay_share": 0.9166571127384994,
+    "score": 0.7552817010412775,
+    "n_relay": 6,
+    "min_dwell": 60,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8019AEDE0",
+    "deg": 6,
+    "pt_ratio": 0.7577124922345083,
+    "relay_share": 0.9806313997748728,
+    "score": 0.7430366618868334,
+    "n_relay": 8,
+    "min_dwell": 120,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80FA69150",
+    "deg": 2,
+    "pt_ratio": 0.7326655724203529,
+    "relay_share": 1.0,
+    "score": 0.7326655724203529,
+    "n_relay": 1,
+    "min_dwell": 2340,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "802084EB0",
+    "deg": 6,
+    "pt_ratio": 0.7106670758572191,
+    "relay_share": 1.0,
+    "score": 0.7106670758572191,
+    "n_relay": 6,
+    "min_dwell": 300,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80FEF28D0",
+    "deg": 2,
+    "pt_ratio": 0.7097611170736565,
+    "relay_share": 1.0,
+    "score": 0.7097611170736565,
+    "n_relay": 1,
+    "min_dwell": 2940,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80D2C31F0",
+    "deg": 2,
+    "pt_ratio": 0.7036692920477736,
+    "relay_share": 1.0,
+    "score": 0.7036692920477736,
+    "n_relay": 1,
+    "min_dwell": 300,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8002A2370",
+    "deg": 2,
+    "pt_ratio": 0.6913296637180462,
+    "relay_share": 1.0,
+    "score": 0.6913296637180462,
+    "n_relay": 1,
+    "min_dwell": 540,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "808D35DF0",
+    "deg": 2,
+    "pt_ratio": 0.6907239729548061,
+    "relay_share": 1.0,
+    "score": 0.6907239729548061,
+    "n_relay": 1,
+    "min_dwell": 1200,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "809AC1150",
+    "deg": 2,
+    "pt_ratio": 0.6896142684420036,
+    "relay_share": 1.0,
+    "score": 0.6896142684420035,
+    "n_relay": 1,
+    "min_dwell": 1920,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80C178FC0",
+    "deg": 2,
+    "pt_ratio": 0.6860064427935803,
+    "relay_share": 1.0,
+    "score": 0.6860064427935803,
+    "n_relay": 1,
+    "min_dwell": 1500,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8069F0260",
+    "deg": 3,
+    "pt_ratio": 0.6779215264603352,
+    "relay_share": 1.0,
+    "score": 0.6779215264603352,
+    "n_relay": 1,
+    "min_dwell": 2700,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "804DE7670",
+    "deg": 2,
+    "pt_ratio": 0.6698683865082249,
+    "relay_share": 1.0,
+    "score": 0.6698683865082249,
+    "n_relay": 1,
+    "min_dwell": 1020,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80C65E4E0",
+    "deg": 2,
+    "pt_ratio": 0.6697099037835492,
+    "relay_share": 1.0,
+    "score": 0.6697099037835492,
+    "n_relay": 1,
+    "min_dwell": 1560,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8086547E0",
+    "deg": 2,
+    "pt_ratio": 0.6680632904804039,
+    "relay_share": 1.0,
+    "score": 0.6680632904804039,
+    "n_relay": 1,
+    "min_dwell": 120,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "810CFF0B0",
+    "deg": 2,
+    "pt_ratio": 0.6584309017603194,
+    "relay_share": 1.0,
+    "score": 0.6584309017603194,
+    "n_relay": 1,
+    "min_dwell": 2160,
+    "is_laundering_gt": true
+   },
+   {
+    "acc": "80E678950",
+    "deg": 2,
+    "pt_ratio": 0.9618446984627513,
+    "relay_share": 0.6666666666666667,
+    "score": 0.6412297989751676,
+    "n_relay": 4,
+    "min_dwell": 1380,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80CEEE0C0",
+    "deg": 4,
+    "pt_ratio": 0.620697588419445,
+    "relay_share": 1.0,
+    "score": 0.620697588419445,
+    "n_relay": 4,
+    "min_dwell": 1140,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "803B4F640",
+    "deg": 3,
+    "pt_ratio": 0.6114682591065064,
+    "relay_share": 1.0,
+    "score": 0.6114682591065064,
+    "n_relay": 1,
+    "min_dwell": 3180,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "813228C40",
+    "deg": 3,
+    "pt_ratio": 0.9095246547323226,
+    "relay_share": 0.6666666666666669,
+    "score": 0.6063497698215485,
+    "n_relay": 4,
+    "min_dwell": 60,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8030BDCA0",
+    "deg": 3,
+    "pt_ratio": 0.6001724989742173,
+    "relay_share": 1.0,
+    "score": 0.6001724989742173,
+    "n_relay": 4,
+    "min_dwell": 180,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "802CAC860",
+    "deg": 2,
+    "pt_ratio": 0.8971195744440044,
+    "relay_share": 0.6666666666666666,
+    "score": 0.5980797162960029,
+    "n_relay": 2,
+    "min_dwell": 420,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80BBE6D70",
+    "deg": 2,
+    "pt_ratio": 0.8944593851231588,
+    "relay_share": 0.6666666666666666,
+    "score": 0.5963062567487726,
+    "n_relay": 4,
+    "min_dwell": 0,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "808586120",
+    "deg": 2,
+    "pt_ratio": 0.5909032139260989,
+    "relay_share": 1.0,
+    "score": 0.5909032139260989,
+    "n_relay": 1,
+    "min_dwell": 2340,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80A0BAF50",
+    "deg": 2,
+    "pt_ratio": 0.5872629522120695,
+    "relay_share": 1.0,
+    "score": 0.5872629522120695,
+    "n_relay": 2,
+    "min_dwell": 60,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "810E52980",
+    "deg": 3,
+    "pt_ratio": 0.5820590861871001,
+    "relay_share": 1.0,
+    "score": 0.5820590861871001,
+    "n_relay": 1,
+    "min_dwell": 3060,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80BE7A3E0",
+    "deg": 2,
+    "pt_ratio": 0.5755646590968149,
+    "relay_share": 1.0,
+    "score": 0.5755646590968149,
+    "n_relay": 1,
+    "min_dwell": 1140,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80DC2F180",
+    "deg": 3,
+    "pt_ratio": 0.8762984831457333,
+    "relay_share": 0.6554836104924062,
+    "score": 0.5743992936013843,
+    "n_relay": 2,
+    "min_dwell": 60,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80AFA09A0",
+    "deg": 2,
+    "pt_ratio": 0.5735778360290442,
+    "relay_share": 1.0,
+    "score": 0.5735778360290442,
+    "n_relay": 1,
+    "min_dwell": 3600,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8134579F0",
+    "deg": 2,
+    "pt_ratio": 0.5664217041302031,
+    "relay_share": 1.0,
+    "score": 0.5664217041302031,
+    "n_relay": 1,
+    "min_dwell": 1860,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80566CAA0",
+    "deg": 2,
+    "pt_ratio": 0.565612768226638,
+    "relay_share": 1.0,
+    "score": 0.565612768226638,
+    "n_relay": 4,
+    "min_dwell": 900,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8038BD840",
+    "deg": 4,
+    "pt_ratio": 0.6033553320964036,
+    "relay_share": 0.9374366714413435,
+    "score": 0.565607414216839,
+    "n_relay": 4,
+    "min_dwell": 1860,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8130018A0",
+    "deg": 2,
+    "pt_ratio": 0.557416160252082,
+    "relay_share": 1.0,
+    "score": 0.557416160252082,
+    "n_relay": 1,
+    "min_dwell": 2700,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "802F3C6F0",
+    "deg": 3,
+    "pt_ratio": 0.9960053516212171,
+    "relay_share": 0.5590262932308915,
+    "score": 0.5567931797549397,
+    "n_relay": 4,
+    "min_dwell": 1620,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80073DA70",
+    "deg": 5,
+    "pt_ratio": 0.9014229721140571,
+    "relay_share": 0.6128233884145978,
+    "score": 0.552413080165694,
+    "n_relay": 4,
+    "min_dwell": 0,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8005E3970",
+    "deg": 2,
+    "pt_ratio": 0.544277644236826,
+    "relay_share": 1.0,
+    "score": 0.544277644236826,
+    "n_relay": 1,
+    "min_dwell": 420,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "808281B90",
+    "deg": 4,
+    "pt_ratio": 0.8539562303209929,
+    "relay_share": 0.6368175377042483,
+    "score": 0.5438143039002166,
+    "n_relay": 6,
+    "min_dwell": 0,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8044B9A60",
+    "deg": 2,
+    "pt_ratio": 0.5371402263268286,
+    "relay_share": 1.0,
+    "score": 0.5371402263268286,
+    "n_relay": 1,
+    "min_dwell": 1020,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80E6B61D0",
+    "deg": 2,
+    "pt_ratio": 0.6087598272959083,
+    "relay_share": 0.881404625704164,
+    "score": 0.5365637277214815,
+    "n_relay": 1,
+    "min_dwell": 2460,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8065FF050",
+    "deg": 5,
+    "pt_ratio": 0.8874847254800062,
+    "relay_share": 0.6004606935685493,
+    "score": 0.532899693793218,
+    "n_relay": 9,
+    "min_dwell": 0,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8065F5E80",
+    "deg": 3,
+    "pt_ratio": 0.531982256009023,
+    "relay_share": 1.0,
+    "score": 0.531982256009023,
+    "n_relay": 4,
+    "min_dwell": 2160,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80CEF0EA0",
+    "deg": 2,
+    "pt_ratio": 0.7937375214651339,
+    "relay_share": 0.6666666666666667,
+    "score": 0.5291583476434226,
+    "n_relay": 4,
+    "min_dwell": 420,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "812DCBE90",
+    "deg": 2,
+    "pt_ratio": 0.5286512340168381,
+    "relay_share": 1.0,
+    "score": 0.5286512340168381,
+    "n_relay": 1,
+    "min_dwell": 1440,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "805767280",
+    "deg": 2,
+    "pt_ratio": 0.7910711712537828,
+    "relay_share": 0.6666666666666666,
+    "score": 0.5273807808358552,
+    "n_relay": 4,
+    "min_dwell": 540,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80EC7DBC0",
+    "deg": 2,
+    "pt_ratio": 0.7891688260784356,
+    "relay_share": 0.6666666666666667,
+    "score": 0.5261125507189571,
+    "n_relay": 4,
+    "min_dwell": 1380,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80D259790",
+    "deg": 2,
+    "pt_ratio": 0.5256064233635966,
+    "relay_share": 1.0,
+    "score": 0.5256064233635966,
+    "n_relay": 1,
+    "min_dwell": 2520,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "801B93E80",
+    "deg": 5,
+    "pt_ratio": 0.569989148969152,
+    "relay_share": 0.8978333786601398,
+    "score": 0.5117552834185914,
+    "n_relay": 4,
+    "min_dwell": 660,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8104D8F90",
+    "deg": 2,
+    "pt_ratio": 0.5095586690937094,
+    "relay_share": 1.0,
+    "score": 0.5095586690937094,
+    "n_relay": 1,
+    "min_dwell": 0,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "805DCEF30",
+    "deg": 3,
+    "pt_ratio": 0.5090066772701264,
+    "relay_share": 1.0,
+    "score": 0.5090066772701264,
+    "n_relay": 4,
+    "min_dwell": 480,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80BD580E0",
+    "deg": 4,
+    "pt_ratio": 0.7817091432044952,
+    "relay_share": 0.6495339067434164,
+    "score": 0.5077465937226646,
+    "n_relay": 4,
+    "min_dwell": 1080,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "802B03F30",
+    "deg": 4,
+    "pt_ratio": 0.5011485671624649,
+    "relay_share": 1.0,
+    "score": 0.5011485671624649,
+    "n_relay": 4,
+    "min_dwell": 60,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "805791CD0",
+    "deg": 5,
+    "pt_ratio": 0.75002410877881,
+    "relay_share": 0.6666666666666667,
+    "score": 0.5000160725192067,
+    "n_relay": 4,
+    "min_dwell": 960,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80C17C7A0",
+    "deg": 3,
+    "pt_ratio": 0.9997118469470972,
+    "relay_share": 0.5,
+    "score": 0.4998559234735486,
+    "n_relay": 1,
+    "min_dwell": 1680,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80B795B40",
+    "deg": 6,
+    "pt_ratio": 0.9980895284201056,
+    "relay_share": 0.5,
+    "score": 0.4990447642100528,
+    "n_relay": 1,
+    "min_dwell": 60,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80124ED10",
+    "deg": 7,
+    "pt_ratio": 0.6802143633374934,
+    "relay_share": 0.7333462622642746,
+    "score": 0.49883266089202394,
+    "n_relay": 7,
+    "min_dwell": 180,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80AE2DBC0",
+    "deg": 3,
+    "pt_ratio": 0.9951854790176198,
+    "relay_share": 0.5,
+    "score": 0.4975927395088099,
+    "n_relay": 1,
+    "min_dwell": 2640,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8067BB630",
+    "deg": 2,
+    "pt_ratio": 0.9936576441915808,
+    "relay_share": 0.5,
+    "score": 0.4968288220957904,
+    "n_relay": 2,
+    "min_dwell": 780,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8014FA230",
+    "deg": 4,
+    "pt_ratio": 0.7591619049531861,
+    "relay_share": 0.6538426776730033,
+    "score": 0.49637245272192926,
+    "n_relay": 6,
+    "min_dwell": 900,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "81085C9A0",
+    "deg": 2,
+    "pt_ratio": 0.9919964514387102,
+    "relay_share": 0.5,
+    "score": 0.4959982257193551,
+    "n_relay": 1,
+    "min_dwell": 3540,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80B26A3E0",
+    "deg": 2,
+    "pt_ratio": 0.9914267369984766,
+    "relay_share": 0.5,
+    "score": 0.49571336849923825,
+    "n_relay": 2,
+    "min_dwell": 2520,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80FBD13A0",
+    "deg": 3,
+    "pt_ratio": 0.9887007488092671,
+    "relay_share": 0.5,
+    "score": 0.49435037440463353,
+    "n_relay": 1,
+    "min_dwell": 1500,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80E90FA00",
+    "deg": 2,
+    "pt_ratio": 0.4935128749307378,
+    "relay_share": 1.0,
+    "score": 0.4935128749307378,
+    "n_relay": 1,
+    "min_dwell": 3060,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "807E840A0",
+    "deg": 5,
+    "pt_ratio": 0.9848363496100426,
+    "relay_share": 0.5000000000000001,
+    "score": 0.49241817480502137,
+    "n_relay": 5,
+    "min_dwell": 60,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "81087F930",
+    "deg": 3,
+    "pt_ratio": 0.6229161485638549,
+    "relay_share": 0.7894171720714673,
+    "score": 0.4917407044369284,
+    "n_relay": 6,
+    "min_dwell": 2400,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "809AF8EC0",
+    "deg": 3,
+    "pt_ratio": 0.9824902313358561,
+    "relay_share": 0.5,
+    "score": 0.49124511566792806,
+    "n_relay": 3,
+    "min_dwell": 1800,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8066DC150",
+    "deg": 4,
+    "pt_ratio": 0.8994467400349655,
+    "relay_share": 0.5459450029671917,
+    "score": 0.49104845315722023,
+    "n_relay": 5,
+    "min_dwell": 480,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8009A7A00",
+    "deg": 2,
+    "pt_ratio": 0.9813575871546363,
+    "relay_share": 0.5,
+    "score": 0.49067879357731814,
+    "n_relay": 2,
+    "min_dwell": 2580,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8058D5E10",
+    "deg": 3,
+    "pt_ratio": 0.980230719136664,
+    "relay_share": 0.5,
+    "score": 0.490115359568332,
+    "n_relay": 2,
+    "min_dwell": 840,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80621CA90",
+    "deg": 2,
+    "pt_ratio": 0.9796085971078227,
+    "relay_share": 0.5,
+    "score": 0.48980429855391133,
+    "n_relay": 1,
+    "min_dwell": 1860,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "814238D61",
+    "deg": 2,
+    "pt_ratio": 0.9780973088365733,
+    "relay_share": 0.5,
+    "score": 0.48904865441828665,
+    "n_relay": 2,
+    "min_dwell": 2460,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80829AAD0",
+    "deg": 2,
+    "pt_ratio": 0.9776559728666462,
+    "relay_share": 0.5,
+    "score": 0.4888279864333231,
+    "n_relay": 2,
+    "min_dwell": 1200,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80349A800",
+    "deg": 2,
+    "pt_ratio": 0.9773045263750842,
+    "relay_share": 0.5,
+    "score": 0.4886522631875421,
+    "n_relay": 2,
+    "min_dwell": 2160,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80E25EED0",
+    "deg": 2,
+    "pt_ratio": 0.9769612131816856,
+    "relay_share": 0.5,
+    "score": 0.4884806065908428,
+    "n_relay": 1,
+    "min_dwell": 840,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "801EBE110",
+    "deg": 3,
+    "pt_ratio": 0.9762713928984711,
+    "relay_share": 0.5,
+    "score": 0.48813569644923555,
+    "n_relay": 4,
+    "min_dwell": 660,
+    "is_laundering_gt": false
+   }
+  ],
+  "2022/09/07 00:00": [
+   {
+    "acc": "80530EEF0",
+    "deg": 2,
+    "pt_ratio": 0.9958480823995954,
+    "relay_share": 1.0,
+    "score": 0.9958480823995954,
+    "n_relay": 1,
+    "min_dwell": 1560,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "801B43790",
+    "deg": 3,
+    "pt_ratio": 0.990396746129787,
+    "relay_share": 1.0,
+    "score": 0.990396746129787,
+    "n_relay": 4,
+    "min_dwell": 540,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8085B0150",
+    "deg": 3,
+    "pt_ratio": 0.9888208360587502,
+    "relay_share": 1.0,
+    "score": 0.9888208360587502,
+    "n_relay": 1,
+    "min_dwell": 0,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8092B59A0",
+    "deg": 2,
+    "pt_ratio": 0.9745916234419759,
+    "relay_share": 1.0,
+    "score": 0.9745916234419759,
+    "n_relay": 2,
+    "min_dwell": 3060,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "806322200",
+    "deg": 2,
+    "pt_ratio": 0.9713608970333185,
+    "relay_share": 1.0,
+    "score": 0.9713608970333185,
+    "n_relay": 4,
+    "min_dwell": 540,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8019856D0",
+    "deg": 3,
+    "pt_ratio": 0.977930564121352,
+    "relay_share": 0.9859525866522317,
+    "score": 0.9641931692617232,
+    "n_relay": 2,
+    "min_dwell": 1980,
+    "is_laundering_gt": true
+   },
+   {
+    "acc": "805EF32F0",
+    "deg": 3,
+    "pt_ratio": 0.9588345116282575,
+    "relay_share": 1.0,
+    "score": 0.9588345116282575,
+    "n_relay": 2,
+    "min_dwell": 120,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80B827E80",
+    "deg": 2,
+    "pt_ratio": 0.9490893423681015,
+    "relay_share": 1.0,
+    "score": 0.9490893423681015,
+    "n_relay": 2,
+    "min_dwell": 900,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80FB157A0",
+    "deg": 3,
+    "pt_ratio": 0.9452189383679864,
+    "relay_share": 1.0,
+    "score": 0.9452189383679864,
+    "n_relay": 1,
+    "min_dwell": 1380,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80A9DC380",
+    "deg": 3,
+    "pt_ratio": 0.9421145753209541,
+    "relay_share": 1.0,
+    "score": 0.9421145753209542,
+    "n_relay": 2,
+    "min_dwell": 180,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "803FC14E0",
+    "deg": 2,
+    "pt_ratio": 0.9419840548133673,
+    "relay_share": 1.0,
+    "score": 0.9419840548133674,
+    "n_relay": 2,
+    "min_dwell": 360,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "805C9B830",
+    "deg": 4,
+    "pt_ratio": 0.9208917069852807,
+    "relay_share": 0.9863373427014933,
+    "score": 0.908309879183704,
+    "n_relay": 2,
+    "min_dwell": 1560,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80EB09330",
+    "deg": 2,
+    "pt_ratio": 0.8912444955385601,
+    "relay_share": 1.0,
+    "score": 0.8912444955385601,
+    "n_relay": 1,
+    "min_dwell": 2220,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "800E078B0",
+    "deg": 2,
+    "pt_ratio": 0.8838134589427871,
+    "relay_share": 1.0,
+    "score": 0.8838134589427871,
+    "n_relay": 2,
+    "min_dwell": 480,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "803D7BDA0",
+    "deg": 3,
+    "pt_ratio": 0.881860697169293,
+    "relay_share": 1.0,
+    "score": 0.881860697169293,
+    "n_relay": 2,
+    "min_dwell": 720,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "81318FB80",
+    "deg": 2,
+    "pt_ratio": 0.8802990626981791,
+    "relay_share": 1.0,
+    "score": 0.8802990626981791,
+    "n_relay": 1,
+    "min_dwell": 360,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "810782B60",
+    "deg": 2,
+    "pt_ratio": 0.8793737959460585,
+    "relay_share": 1.0,
+    "score": 0.8793737959460585,
+    "n_relay": 1,
+    "min_dwell": 660,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "803E402B0",
+    "deg": 3,
+    "pt_ratio": 0.8686791794530218,
+    "relay_share": 1.0,
+    "score": 0.8686791794530218,
+    "n_relay": 1,
+    "min_dwell": 1740,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80157D1B0",
+    "deg": 4,
+    "pt_ratio": 0.8987578354807485,
+    "relay_share": 0.948123904516301,
+    "score": 0.8521337881906265,
+    "n_relay": 2,
+    "min_dwell": 660,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80E074090",
+    "deg": 3,
+    "pt_ratio": 0.8437083309762976,
+    "relay_share": 1.0,
+    "score": 0.8437083309762976,
+    "n_relay": 1,
+    "min_dwell": 120,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8089D4FE0",
+    "deg": 2,
+    "pt_ratio": 0.8408033966165828,
+    "relay_share": 1.0,
+    "score": 0.8408033966165828,
+    "n_relay": 1,
+    "min_dwell": 1500,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8012B5980",
+    "deg": 6,
+    "pt_ratio": 0.9844726825653464,
+    "relay_share": 0.8495065346267852,
+    "score": 0.8363159770008224,
+    "n_relay": 11,
+    "min_dwell": 0,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "803482B10",
+    "deg": 3,
+    "pt_ratio": 0.9008237258778915,
+    "relay_share": 0.9194550358579582,
+    "score": 0.8282669111787562,
+    "n_relay": 1,
+    "min_dwell": 420,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8046955B0",
+    "deg": 2,
+    "pt_ratio": 0.8289973580996104,
+    "relay_share": 0.998706999962192,
+    "score": 0.8279254644842448,
+    "n_relay": 3,
+    "min_dwell": 120,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80293D290",
+    "deg": 3,
+    "pt_ratio": 0.819887867365612,
+    "relay_share": 1.0,
+    "score": 0.819887867365612,
+    "n_relay": 4,
+    "min_dwell": 840,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "811F7D5D0",
+    "deg": 2,
+    "pt_ratio": 0.8190703735881842,
+    "relay_share": 1.0,
+    "score": 0.8190703735881842,
+    "n_relay": 1,
+    "min_dwell": 1380,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "806DDC400",
+    "deg": 2,
+    "pt_ratio": 0.8179142687769845,
+    "relay_share": 1.0,
+    "score": 0.8179142687769845,
+    "n_relay": 1,
+    "min_dwell": 120,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80C13EC10",
+    "deg": 3,
+    "pt_ratio": 0.8087210599272716,
+    "relay_share": 1.0,
+    "score": 0.8087210599272716,
+    "n_relay": 2,
+    "min_dwell": 3300,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "805E94760",
+    "deg": 4,
+    "pt_ratio": 0.8939891819428442,
+    "relay_share": 0.9034092502266559,
+    "score": 0.8076380965697263,
+    "n_relay": 2,
+    "min_dwell": 1440,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "81304D1D0",
+    "deg": 2,
+    "pt_ratio": 0.7973140679017817,
+    "relay_share": 1.0,
+    "score": 0.7973140679017817,
+    "n_relay": 2,
+    "min_dwell": 240,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "806B723C0",
+    "deg": 2,
+    "pt_ratio": 0.7967496088426791,
+    "relay_share": 1.0,
+    "score": 0.7967496088426791,
+    "n_relay": 3,
+    "min_dwell": 1320,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80F817AA0",
+    "deg": 3,
+    "pt_ratio": 0.7961758240533591,
+    "relay_share": 1.0,
+    "score": 0.7961758240533591,
+    "n_relay": 2,
+    "min_dwell": 120,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80EE8E6B0",
+    "deg": 2,
+    "pt_ratio": 0.7948686823342409,
+    "relay_share": 1.0,
+    "score": 0.7948686823342409,
+    "n_relay": 1,
+    "min_dwell": 1560,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80E134600",
+    "deg": 2,
+    "pt_ratio": 0.7886690847990324,
+    "relay_share": 1.0,
+    "score": 0.7886690847990324,
+    "n_relay": 2,
+    "min_dwell": 1320,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "802B8A5C0",
+    "deg": 2,
+    "pt_ratio": 0.7809937502770267,
+    "relay_share": 1.0,
+    "score": 0.7809937502770267,
+    "n_relay": 1,
+    "min_dwell": 2220,
+    "is_laundering_gt": true
+   },
+   {
+    "acc": "80977C660",
+    "deg": 2,
+    "pt_ratio": 0.7699692763012458,
+    "relay_share": 1.0,
+    "score": 0.7699692763012458,
+    "n_relay": 2,
+    "min_dwell": 2820,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "801F92840",
+    "deg": 2,
+    "pt_ratio": 0.7673596956108167,
+    "relay_share": 1.0,
+    "score": 0.7673596956108167,
+    "n_relay": 1,
+    "min_dwell": 1140,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80DFE30D0",
+    "deg": 2,
+    "pt_ratio": 0.7635042994436014,
+    "relay_share": 1.0,
+    "score": 0.7635042994436014,
+    "n_relay": 1,
+    "min_dwell": 2340,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "804A48240",
+    "deg": 2,
+    "pt_ratio": 0.7606608454479433,
+    "relay_share": 1.0,
+    "score": 0.7606608454479433,
+    "n_relay": 2,
+    "min_dwell": 180,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8025964B0",
+    "deg": 4,
+    "pt_ratio": 0.9349295226013365,
+    "relay_share": 0.8130430130499714,
+    "score": 0.760137916045162,
+    "n_relay": 2,
+    "min_dwell": 960,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8041F8CF0",
+    "deg": 2,
+    "pt_ratio": 0.756813612579387,
+    "relay_share": 1.0,
+    "score": 0.756813612579387,
+    "n_relay": 4,
+    "min_dwell": 1740,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8076E0E80",
+    "deg": 5,
+    "pt_ratio": 0.7649276381735712,
+    "relay_share": 0.9837062493231736,
+    "score": 0.7524640979513574,
+    "n_relay": 9,
+    "min_dwell": 0,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "811A1EEE0",
+    "deg": 2,
+    "pt_ratio": 0.7486762838116161,
+    "relay_share": 1.0,
+    "score": 0.7486762838116161,
+    "n_relay": 1,
+    "min_dwell": 3360,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "801150B70",
+    "deg": 3,
+    "pt_ratio": 0.7465288721530116,
+    "relay_share": 1.0,
+    "score": 0.7465288721530116,
+    "n_relay": 2,
+    "min_dwell": 2640,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80816A8F0",
+    "deg": 2,
+    "pt_ratio": 0.7452148848657577,
+    "relay_share": 1.0,
+    "score": 0.7452148848657577,
+    "n_relay": 1,
+    "min_dwell": 3060,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8024CF120",
+    "deg": 4,
+    "pt_ratio": 0.7440952925792743,
+    "relay_share": 1.0,
+    "score": 0.7440952925792743,
+    "n_relay": 4,
+    "min_dwell": 540,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8075A17C0",
+    "deg": 3,
+    "pt_ratio": 0.8822018087858898,
+    "relay_share": 0.8416190737600648,
+    "score": 0.7424778691798344,
+    "n_relay": 4,
+    "min_dwell": 1860,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "803E4AF40",
+    "deg": 2,
+    "pt_ratio": 0.7405097613882865,
+    "relay_share": 1.0,
+    "score": 0.7405097613882865,
+    "n_relay": 4,
+    "min_dwell": 240,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "800806450",
+    "deg": 4,
+    "pt_ratio": 0.7959620052592543,
+    "relay_share": 0.9268673105370328,
+    "score": 0.7377511631043085,
+    "n_relay": 2,
+    "min_dwell": 1860,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80BD31720",
+    "deg": 5,
+    "pt_ratio": 0.9667573121355701,
+    "relay_share": 0.7621296242546662,
+    "score": 0.7367943870433332,
+    "n_relay": 3,
+    "min_dwell": 300,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "813D133B1",
+    "deg": 3,
+    "pt_ratio": 0.7523048007192337,
+    "relay_share": 0.9674560218965795,
+    "score": 0.7278218097575289,
+    "n_relay": 3,
+    "min_dwell": 3120,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "81331E250",
+    "deg": 2,
+    "pt_ratio": 0.7264816830043572,
+    "relay_share": 1.0,
+    "score": 0.7264816830043572,
+    "n_relay": 1,
+    "min_dwell": 2520,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80A39DFD0",
+    "deg": 3,
+    "pt_ratio": 0.7259528321138095,
+    "relay_share": 0.9999999999999999,
+    "score": 0.7259528321138092,
+    "n_relay": 8,
+    "min_dwell": 720,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8121D3710",
+    "deg": 4,
+    "pt_ratio": 0.709029423603481,
+    "relay_share": 1.0,
+    "score": 0.709029423603481,
+    "n_relay": 6,
+    "min_dwell": 120,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80146F0D0",
+    "deg": 2,
+    "pt_ratio": 0.70746247101583,
+    "relay_share": 1.0,
+    "score": 0.70746247101583,
+    "n_relay": 1,
+    "min_dwell": 1680,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "804F36180",
+    "deg": 3,
+    "pt_ratio": 0.897819519637534,
+    "relay_share": 0.7874508354977281,
+    "score": 0.7069887308647451,
+    "n_relay": 4,
+    "min_dwell": 120,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80E43A0F0",
+    "deg": 4,
+    "pt_ratio": 0.7272797090164371,
+    "relay_share": 0.9717315015306505,
+    "score": 0.7067206036753171,
+    "n_relay": 3,
+    "min_dwell": 840,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "807468A00",
+    "deg": 2,
+    "pt_ratio": 0.7041928548601092,
+    "relay_share": 1.0,
+    "score": 0.7041928548601092,
+    "n_relay": 1,
+    "min_dwell": 3600,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80869C240",
+    "deg": 2,
+    "pt_ratio": 0.7040185735258971,
+    "relay_share": 1.0,
+    "score": 0.7040185735258971,
+    "n_relay": 2,
+    "min_dwell": 60,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "811E51D20",
+    "deg": 2,
+    "pt_ratio": 0.7029663963851691,
+    "relay_share": 1.0,
+    "score": 0.7029663963851691,
+    "n_relay": 1,
+    "min_dwell": 960,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80C4CF5D0",
+    "deg": 2,
+    "pt_ratio": 0.6972271147758519,
+    "relay_share": 1.0,
+    "score": 0.6972271147758519,
+    "n_relay": 1,
+    "min_dwell": 2280,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80A090BC0",
+    "deg": 3,
+    "pt_ratio": 0.6963835521168391,
+    "relay_share": 1.0,
+    "score": 0.6963835521168392,
+    "n_relay": 2,
+    "min_dwell": 1380,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80CE99360",
+    "deg": 4,
+    "pt_ratio": 0.7129035921526778,
+    "relay_share": 0.9727883814011565,
+    "score": 0.6935043315052738,
+    "n_relay": 2,
+    "min_dwell": 1500,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "800858280",
+    "deg": 3,
+    "pt_ratio": 0.6808925045330062,
+    "relay_share": 1.0,
+    "score": 0.6808925045330062,
+    "n_relay": 4,
+    "min_dwell": 240,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "804890EE0",
+    "deg": 2,
+    "pt_ratio": 0.6746897329823243,
+    "relay_share": 0.9999999999999998,
+    "score": 0.6746897329823242,
+    "n_relay": 4,
+    "min_dwell": 1860,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "803294C40",
+    "deg": 3,
+    "pt_ratio": 0.6716884012402183,
+    "relay_share": 1.0,
+    "score": 0.6716884012402183,
+    "n_relay": 4,
+    "min_dwell": 2280,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80F4A8780",
+    "deg": 2,
+    "pt_ratio": 0.6711243958205861,
+    "relay_share": 1.0,
+    "score": 0.6711243958205861,
+    "n_relay": 1,
+    "min_dwell": 720,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8061F7DE0",
+    "deg": 4,
+    "pt_ratio": 0.6917209263865295,
+    "relay_share": 0.9691350585870363,
+    "score": 0.6703710005194883,
+    "n_relay": 3,
+    "min_dwell": 180,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80807BAD0",
+    "deg": 2,
+    "pt_ratio": 0.6673127867157718,
+    "relay_share": 1.0,
+    "score": 0.6673127867157718,
+    "n_relay": 1,
+    "min_dwell": 2160,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "807EED220",
+    "deg": 5,
+    "pt_ratio": 0.7951861333281626,
+    "relay_share": 0.8348128134154021,
+    "score": 0.6638315731525984,
+    "n_relay": 10,
+    "min_dwell": 1080,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80A454000",
+    "deg": 4,
+    "pt_ratio": 0.6638027220051206,
+    "relay_share": 1.0,
+    "score": 0.6638027220051206,
+    "n_relay": 4,
+    "min_dwell": 0,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80080C970",
+    "deg": 7,
+    "pt_ratio": 0.771345218740355,
+    "relay_share": 0.8605238358491074,
+    "score": 0.6637609463943192,
+    "n_relay": 5,
+    "min_dwell": 420,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "804AADC60",
+    "deg": 5,
+    "pt_ratio": 0.7790368948514459,
+    "relay_share": 0.8440130226582663,
+    "score": 0.6575172843858788,
+    "n_relay": 1,
+    "min_dwell": 3240,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80B49C320",
+    "deg": 3,
+    "pt_ratio": 0.6573969446156152,
+    "relay_share": 1.0,
+    "score": 0.6573969446156152,
+    "n_relay": 3,
+    "min_dwell": 900,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80ED38620",
+    "deg": 2,
+    "pt_ratio": 0.6556370434282427,
+    "relay_share": 1.0,
+    "score": 0.6556370434282427,
+    "n_relay": 1,
+    "min_dwell": 2580,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8049E7940",
+    "deg": 3,
+    "pt_ratio": 0.6533089510885688,
+    "relay_share": 1.0,
+    "score": 0.6533089510885688,
+    "n_relay": 1,
+    "min_dwell": 780,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80FB8C550",
+    "deg": 2,
+    "pt_ratio": 0.6524554073407743,
+    "relay_share": 1.0,
+    "score": 0.6524554073407743,
+    "n_relay": 1,
+    "min_dwell": 3120,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "802CD3A80",
+    "deg": 2,
+    "pt_ratio": 0.6493097096717729,
+    "relay_share": 1.0,
+    "score": 0.6493097096717729,
+    "n_relay": 2,
+    "min_dwell": 420,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80578A710",
+    "deg": 2,
+    "pt_ratio": 0.6480762136861249,
+    "relay_share": 1.0,
+    "score": 0.6480762136861249,
+    "n_relay": 2,
+    "min_dwell": 720,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "811FC3BE0",
+    "deg": 4,
+    "pt_ratio": 0.729706863796834,
+    "relay_share": 0.8870393973777377,
+    "score": 0.6472787367247426,
+    "n_relay": 3,
+    "min_dwell": 2520,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80DBF2DB0",
+    "deg": 3,
+    "pt_ratio": 0.6729718846475515,
+    "relay_share": 0.9606976731592941,
+    "score": 0.6465225236825277,
+    "n_relay": 1,
+    "min_dwell": 2940,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80280BCC0",
+    "deg": 3,
+    "pt_ratio": 0.6828674489736656,
+    "relay_share": 0.9440355418909068,
+    "score": 0.6446511422315155,
+    "n_relay": 5,
+    "min_dwell": 2100,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "804D21B20",
+    "deg": 2,
+    "pt_ratio": 0.6405340383344348,
+    "relay_share": 1.0,
+    "score": 0.6405340383344348,
+    "n_relay": 4,
+    "min_dwell": 0,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80D7D3670",
+    "deg": 2,
+    "pt_ratio": 0.6375151718616842,
+    "relay_share": 1.0,
+    "score": 0.6375151718616842,
+    "n_relay": 2,
+    "min_dwell": 3180,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "813209BF0",
+    "deg": 2,
+    "pt_ratio": 0.6281683715455566,
+    "relay_share": 1.0,
+    "score": 0.6281683715455566,
+    "n_relay": 8,
+    "min_dwell": 240,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8005AEF80",
+    "deg": 6,
+    "pt_ratio": 0.7808210198453689,
+    "relay_share": 0.8039232664128291,
+    "score": 0.6277201847578854,
+    "n_relay": 4,
+    "min_dwell": 600,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80A6B55E0",
+    "deg": 2,
+    "pt_ratio": 0.9925312294543065,
+    "relay_share": 0.6288121671391855,
+    "score": 0.6241157133464826,
+    "n_relay": 3,
+    "min_dwell": 1380,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "809311650",
+    "deg": 5,
+    "pt_ratio": 0.9848340259606998,
+    "relay_share": 0.6304208780120739,
+    "score": 0.62085993134231,
+    "n_relay": 2,
+    "min_dwell": 420,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80B415EA0",
+    "deg": 4,
+    "pt_ratio": 0.7833161096212963,
+    "relay_share": 0.7923217202232442,
+    "score": 0.6206383674537248,
+    "n_relay": 4,
+    "min_dwell": 180,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80CDBF4B0",
+    "deg": 2,
+    "pt_ratio": 0.6140399482152765,
+    "relay_share": 1.0,
+    "score": 0.6140399482152765,
+    "n_relay": 1,
+    "min_dwell": 3480,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80CA82300",
+    "deg": 2,
+    "pt_ratio": 0.6133582927148483,
+    "relay_share": 1.0,
+    "score": 0.6133582927148483,
+    "n_relay": 1,
+    "min_dwell": 3240,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "805615EC0",
+    "deg": 3,
+    "pt_ratio": 0.5993310867538151,
+    "relay_share": 1.0,
+    "score": 0.5993310867538151,
+    "n_relay": 3,
+    "min_dwell": 2880,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80D867CC0",
+    "deg": 3,
+    "pt_ratio": 0.5947204031070242,
+    "relay_share": 1.0,
+    "score": 0.5947204031070242,
+    "n_relay": 1,
+    "min_dwell": 2460,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80B886450",
+    "deg": 2,
+    "pt_ratio": 0.5915466673391672,
+    "relay_share": 1.0,
+    "score": 0.5915466673391672,
+    "n_relay": 2,
+    "min_dwell": 1680,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "807ADFA90",
+    "deg": 3,
+    "pt_ratio": 0.5899252104504142,
+    "relay_share": 1.0,
+    "score": 0.5899252104504142,
+    "n_relay": 2,
+    "min_dwell": 120,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "802F4F9B0",
+    "deg": 2,
+    "pt_ratio": 0.6329363933993618,
+    "relay_share": 0.9297952456335788,
+    "score": 0.5885012493711911,
+    "n_relay": 7,
+    "min_dwell": 480,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "80ED157B0",
+    "deg": 2,
+    "pt_ratio": 0.5864798046674679,
+    "relay_share": 1.0,
+    "score": 0.5864798046674679,
+    "n_relay": 4,
+    "min_dwell": 660,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "806DAB0C0",
+    "deg": 2,
+    "pt_ratio": 0.5843701663896378,
+    "relay_share": 1.0,
+    "score": 0.5843701663896378,
+    "n_relay": 2,
+    "min_dwell": 1860,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "803C44C50",
+    "deg": 2,
+    "pt_ratio": 0.6389568903749702,
+    "relay_share": 0.9112876221625199,
+    "score": 0.5822735052941644,
+    "n_relay": 1,
+    "min_dwell": 3180,
+    "is_laundering_gt": false
+   },
+   {
+    "acc": "8119570B0",
+    "deg": 2,
+    "pt_ratio": 0.5817511170612826,
+    "relay_share": 1.0,
+    "score": 0.5817511170612826,
+    "n_relay": 1,
+    "min_dwell": 2880,
+    "is_laundering_gt": false
+   }
+  ],
+  "2022/09/10 00:00": [
+   {
+    "acc": "809DAE060",
+    "deg": 2,
+    "pt_ratio": 0.9704463387069164,
+    "relay_share": 1.0,
+    "score": 0.9704463387069164,
+    "n_relay": 1,
+    "min_dwell": 2940,
+    "is_laundering_gt": true
+   },
+   {
+    "acc": "800D7F3B0",
+    "deg": 2,
+    "pt_ratio": 0.9636551919143452,
+    "relay_share": 1.0,
+    "score": 0.9636551919143452,
+    "n_relay": 1,
+    "min_dwell": 780,
+    "is_laundering_gt": true
+   }
+  ],
+  "2022/09/13 00:00": []
+ },
+ "deviations": [
+  "per_window.eligible was dropped by an editing slip before the run; restored from the run log (label-free counts), code fixed, no re-run"
+ ]
+}

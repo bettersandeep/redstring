@@ -7,6 +7,7 @@ Checks:
   3. data/cases/sar-vault: opens as a Relate Markdown Vault and returns the same Judgment->Account links.
   4. data/cases/blind_scan_case.rl: scored :Account nodes (risk_score/risk_tier) and PREDICTED_HIGH_RISK Judgments.
   5. data/cases/extracted_case.rl: Seed-to-Case output opens and its :SENT edges are forward in time from the seeds.
+  6. Blind triage v2: triage code never names the label column; committed results JSON is complete.
 Exit 0 on full pass, 1 on any failure.
 """
 
@@ -17,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from daily_mule_scan import DETECTORS, RELATE_BIN  # noqa: E402
+import blind_triage_v2  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 MULE_RL = ROOT / "data/cases/mule_daily_case.rl"
@@ -24,6 +26,7 @@ ICIJ_RL = ROOT / "data/cases/icij_offshore_case.rl"
 VAULT = ROOT / "data/cases/sar-vault"
 BLIND_RL = ROOT / "data/cases/blind_scan_case.rl"
 EXTRACT_RL = ROOT / "data/cases/extracted_case.rl"
+BLIND_V2_JSON = ROOT / "data/cases/blind_triage_v2.json"
 EXTRACT_QUERIES = {
     "extracted_sent_edges": "MATCH (a:Account)-[t:SENT]->(b:Account) RETURN a.id AS src, b.id AS dst, t.ts AS ts LIMIT 10",
     "extracted_forward_2hop": "MATCH (a:Account)-[t1:SENT]->(b:Account)-[t2:SENT]->(c:Account) WHERE t2.ts >= t1.ts "
@@ -88,24 +91,47 @@ def require_file(path: Path) -> bool:
     return False
 
 
+def check_blind_v2():
+    import inspect
+    m = blind_triage_v2
+    leaks = [f.__name__ for f in (m.windows, m.load_window, m.rank_v2, m.rank_v1, m.rank_random, m.case_accounts,
+                                  m.triage_all) if "Is Laundering" in inspect.getsource(f)] + \
+            (["KEPT"] if "Is Laundering" in m.KEPT else [])
+    if leaks:
+        failures.append("blind_v2_label_isolation")
+        print(f"  FAIL blind_v2_label_isolation: label column named in {leaks}")
+    else:
+        print("  PASS blind_v2_label_isolation: triage code never names the label column")
+    if not require_file(BLIND_V2_JSON):
+        return
+    d = json.loads(BLIND_V2_JSON.read_text())
+    ok = all(k in d.get(p, {}).get("methods", {}) for p in ("pooled_primary", "pooled_all")
+             for k in ("v2", "v1", "random_all", "random_eligible")) and len(d.get("per_window", [])) == 5
+    if ok:
+        print("  PASS blind_v2_results: pooled and per-window metrics present for v2, v1 and random")
+    else:
+        failures.append("blind_v2_results")
+        print("  FAIL blind_v2_results: blind_triage_v2.json is incomplete")
+
+
 def main():
     if not Path(RELATE_BIN).exists():
         print(f"FAIL relate CLI not found at {RELATE_BIN}")
         return 1
 
-    print(f"[1/5] {MULE_RL.relative_to(ROOT)}")
+    print(f"[1/6] {MULE_RL.relative_to(ROOT)}")
     mule_links = []
     if require_file(MULE_RL):
         for name, q in DETECTORS.items():
             check(name, MULE_RL, q, ["--read-only"])
         mule_links = check("judgment_audit_trail", MULE_RL, MULE_JUDGMENT_Q, ["--read-only"])
 
-    print(f"[2/5] {ICIJ_RL.relative_to(ROOT)}")
+    print(f"[2/6] {ICIJ_RL.relative_to(ROOT)}")
     if require_file(ICIJ_RL):
         for name, q in ICIJ_QUERIES.items():
             check(name, ICIJ_RL, q, ["--read-only"])
 
-    print(f"[3/5] {VAULT.relative_to(ROOT)} (Relate Markdown Vault)")
+    print(f"[3/6] {VAULT.relative_to(ROOT)} (Relate Markdown Vault)")
     if require_file(VAULT):
         vault_links = check("vault_judgment_decided_account", VAULT, JUDGMENT_Q, VAULT_FLAGS)
         if [tuple(r.values()) for r in vault_links] != [tuple(r.values()) for r in mule_links]:
@@ -114,15 +140,18 @@ def main():
         else:
             print(f"  PASS vault_matches_rl: {len(vault_links)} Judgment->Account links identical to .rl")
 
-    print(f"[4/5] {BLIND_RL.relative_to(ROOT)} (blind risk scan)")
+    print(f"[4/6] {BLIND_RL.relative_to(ROOT)} (blind risk scan)")
     if require_file(BLIND_RL):
         for name, q in BLIND_QUERIES.items():
             check(name, BLIND_RL, q, ["--read-only"])
 
-    print(f"[5/5] {EXTRACT_RL.relative_to(ROOT)} (seed-to-case extract)")
+    print(f"[5/6] {EXTRACT_RL.relative_to(ROOT)} (seed-to-case extract)")
     if require_file(EXTRACT_RL):
         for name, q in EXTRACT_QUERIES.items():
             check(name, EXTRACT_RL, q, ["--read-only"])
+
+    print("[6/6] blind triage v2 (label isolation + results JSON)")
+    check_blind_v2()
 
     if failures:
         print(f"\nFAILED {len(failures)} check(s): {', '.join(failures)}")
