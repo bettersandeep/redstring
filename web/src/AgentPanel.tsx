@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type Anthropic from '@anthropic-ai/sdk';
-import { AGENT_MODEL, runAgent, type AgentEngine, type AgentEvent } from './agent';
+import {
+  DEFAULT_LOCAL_ENDPOINT,
+  DEFAULT_LOCAL_MODEL,
+  isLocalOrPrivateEndpoint,
+  probeLocalModels,
+  runAgent,
+  type AgentEngine,
+  type AgentEvent,
+  type ChatMessage,
+} from './agent';
 
 export interface AgentPanelProps {
   /** Null while no case is loaded. */
@@ -13,7 +21,7 @@ export interface AgentPanelProps {
   onTouch: (ids: string[]) => void;
   /** Called after an answer, so the app can reload judgments the agent stamped. */
   onDone: () => void;
-  /** Opens the recorded Claude Code session (no key needed). */
+  /** Opens the recorded Claude Code session (no local server needed). */
   onReplay: () => void;
   /** Shell commands that open this same case in the Relate CLI and MCP server. */
   commands: string;
@@ -22,15 +30,21 @@ export interface AgentPanelProps {
 type Line = AgentEvent | { kind: 'question'; text: string };
 
 export default function AgentPanel({ engine, caseKey, suggestions, onTouch, onDone, onReplay, commands }: AgentPanelProps) {
-  // The key lives only in this component's memory: never in storage, never in a URL.
-  const [apiKey, setApiKey] = useState('');
+  const [endpoint, setEndpoint] = useState(DEFAULT_LOCAL_ENDPOINT);
+  const [model, setModel] = useState(DEFAULT_LOCAL_MODEL);
+  const [models, setModels] = useState<string[]>([]);
+  const [probeState, setProbeState] = useState<'idle' | 'checking' | 'ok' | 'err'>('idle');
+  const [probeMsg, setProbeMsg] = useState<string>('');
   const [question, setQuestion] = useState('');
   const [lines, setLines] = useState<Line[]>([]);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const messages = useRef<Anthropic.Beta.BetaMessageParam[]>([]);
+  const messages = useRef<ChatMessage[]>([]);
   const abort = useRef<AbortController | null>(null);
   const logRef = useRef<HTMLDivElement | null>(null);
+
+  const localSafe = isLocalOrPrivateEndpoint(endpoint);
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://redstring-liart.vercel.app';
 
   useEffect(() => {
     abort.current?.abort();
@@ -42,15 +56,32 @@ export default function AgentPanel({ engine, caseKey, suggestions, onTouch, onDo
     logRef.current?.lastElementChild?.scrollIntoView({ block: 'nearest' });
   }, [lines]);
 
+  const checkServer = async () => {
+    setProbeState('checking');
+    setProbeMsg('');
+    const res = await probeLocalModels(endpoint);
+    if (res.ok) {
+      setProbeState('ok');
+      setModels(res.models);
+      if (res.models.length > 0 && !res.models.includes(model)) setModel(res.models[0]);
+      setProbeMsg(res.models.length > 0 ? `Connected · ${res.models.length} local model${res.models.length === 1 ? '' : 's'} ready.` : 'Connected.');
+    } else {
+      setProbeState('err');
+      setModels([]);
+      setProbeMsg(res.error ?? 'Not reachable.');
+    }
+  };
+
   const ask = async (q: string) => {
-    if (!engine || !apiKey.trim() || !q.trim() || busy) return;
+    if (!engine || !endpoint.trim() || !model.trim() || !q.trim() || busy) return;
     setBusy(true);
     setQuestion('');
     setLines((l) => [...l, { kind: 'question', text: q.trim() }]);
     const ctrl = new AbortController();
     abort.current = ctrl;
     await runAgent({
-      apiKey: apiKey.trim(),
+      endpoint: endpoint.trim(),
+      model: model.trim(),
       engine,
       messages: messages.current,
       question: q.trim(),
@@ -74,38 +105,87 @@ export default function AgentPanel({ engine, caseKey, suggestions, onTouch, onDo
     <>
       <section className="section">
         <div className="section-label">
-          Live Agent <span className="aside">Claude + Relate</span>
+          Local Agent <span className="aside">{localSafe ? 'Zero cloud · PII local' : 'Self-hosted'}</span>
         </div>
         <p className="note">
-          Claude gets the same three tools as the Relate MCP server (<span className="mono">get_schema</span>, <span className="mono">read_cypher</span>,{' '}
-          <span className="mono">write_cypher</span>) and the <span className="mono">redstring-investigator</span> skill. Its Cypher runs on the case
-          loaded in this tab. Every node it touches lights up on the board, and a judgment it stamps is saved with yours.
+          Financial-crime cases carry PII and SAR data that cannot be sent to cloud LLMs. Connect any local or self-hosted OpenAI-compatible server
+          (Ollama, LM Studio, or internal vLLM). The model gets the same three tools as Relate MCP (<span className="mono">get_schema</span>,{' '}
+          <span className="mono">read_cypher</span>, <span className="mono">write_cypher</span>) and the <span className="mono">redstring-investigator</span>{' '}
+          skill.
         </p>
-        <input
-          className="field-input"
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="Anthropic API key (sk-ant-…)"
-          aria-label="Anthropic API key"
-          value={apiKey}
-          onChange={(e) => setApiKey(e.target.value)}
-        />
-        <p className="note">
-          Held in this tab&rsquo;s memory only and sent only to api.anthropic.com. Never saved. Model: <span className="mono">{AGENT_MODEL}</span>.
-          Without a key, everything else in RedString still works offline.
-        </p>
+
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <input
+              className="field-input mono"
+              type="url"
+              spellCheck={false}
+              placeholder={DEFAULT_LOCAL_ENDPOINT}
+              aria-label="Local or self-hosted model endpoint"
+              value={endpoint}
+              onChange={(e) => {
+                setEndpoint(e.target.value);
+                setProbeState('idle');
+              }}
+              style={{ flex: 1 }}
+            />
+            <button type="button" className="btn btn-quiet" disabled={probeState === 'checking'} onClick={() => void checkServer()}>
+              {probeState === 'checking' ? 'Checking…' : 'Connect'}
+            </button>
+          </div>
+
+          {models.length > 0 ? (
+            <select className="field-input mono" aria-label="Local model" value={model} onChange={(e) => setModel(e.target.value)}>
+              {models.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              className="field-input mono"
+              spellCheck={false}
+              placeholder={DEFAULT_LOCAL_MODEL}
+              aria-label="Model name"
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+            />
+          )}
+        </div>
+
+        {probeMsg && <p className={`note ${probeState === 'err' ? 't-crimson' : ''}`}>{probeMsg}</p>}
+        {!localSafe && endpoint.trim() && (
+          <p className="note t-crimson">Non-private hostname: verify this endpoint is your own self-hosted server before loading real PII.</p>
+        )}
+
+        <details style={{ marginTop: 6 }}>
+          <summary className="note" style={{ cursor: 'pointer' }}>
+            Start a local Ollama server (2 commands)
+          </summary>
+          <p className="note">Quit the Ollama app first, so this server can use port 11434.</p>
+          <pre className="mono agent-cmds">{`ollama pull ${DEFAULT_LOCAL_MODEL}\nOLLAMA_ORIGINS="${origin}" ollama serve`}</pre>
+        </details>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
           {suggestions.map((s) => (
-            <button key={s} type="button" className="btn btn-quiet" style={{ textAlign: 'left', whiteSpace: 'normal' }} disabled={!engine || !apiKey.trim() || busy} onClick={() => void ask(s)}>
+            <button
+              key={s}
+              type="button"
+              className="btn btn-quiet"
+              style={{ textAlign: 'left', whiteSpace: 'normal' }}
+              disabled={!engine || !endpoint.trim() || !model.trim() || busy}
+              onClick={() => void ask(s)}
+            >
               {s}
             </button>
           ))}
         </div>
+
         <form onSubmit={submit} style={{ display: 'flex', gap: 8, marginTop: 8 }}>
           <input
             className="field-input"
-            placeholder={messages.current.length ? 'Ask a follow-up…' : 'Ask about this case…'}
+            placeholder={messages.current.length ? 'Ask a follow-up…' : 'Ask the local agent about this case…'}
             aria-label="Question for the agent"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
@@ -117,20 +197,17 @@ export default function AgentPanel({ engine, caseKey, suggestions, onTouch, onDo
               Stop
             </button>
           ) : (
-            <button className="btn btn-primary" type="submit" disabled={!engine || !apiKey.trim() || !question.trim()}>
+            <button className="btn btn-primary" type="submit" disabled={!engine || !endpoint.trim() || !model.trim() || !question.trim()}>
               Ask
             </button>
           )}
         </form>
-        {!apiKey.trim() && (
-          <p className="note">
-            No key?{' '}
-            <button type="button" className="text-btn" onClick={onReplay}>
-              Open the recorded Claude Code session over Relate MCP
-            </button>{' '}
-            to see the agent dispute the analyst&rsquo;s merge.
-          </p>
-        )}
+
+        <div style={{ marginTop: 10 }}>
+          <button type="button" className="btn btn-block" onClick={onReplay}>
+            No local model running? Open Recorded MCP Agent Session
+          </button>
+        </div>
 
         {lines.length > 0 && (
           <div className="agent-log" ref={logRef} aria-live="polite">

@@ -63,10 +63,11 @@ export async function runTool(engine: AgentEngine, name: string, input: unknown)
   if (name !== 'read_cypher' && name !== 'write_cypher') return fail(`Unknown tool: ${name}`);
   const { statement, parameters } = (input ?? {}) as { statement?: unknown; parameters?: unknown };
   if (typeof statement !== 'string' || !statement.trim()) return fail('`statement` must be a non-empty string.');
-  if (parameters !== undefined && (parameters === null || typeof parameters !== 'object' || Array.isArray(parameters))) {
+  if (parameters != null && (typeof parameters !== 'object' || Array.isArray(parameters))) {
     return fail('`parameters` must be an object.', statement);
   }
-  const params = parameters as Record<string, unknown> | undefined;
+  // Small local models often write keys as "$id"; Cypher wants "id".
+  const params = parameters == null ? undefined : Object.fromEntries(Object.entries(parameters).map(([k, v]) => [k.replace(/^\$/, ''), v]));
   const run =
     name === 'read_cypher' ? await engine.runRead('Agent: read_cypher', statement, params) : await engine.run('Agent: write_cypher', statement, params);
   if (run.error) return fail(run.error, statement);

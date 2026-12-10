@@ -42,6 +42,8 @@ assert.equal(many.rows, 150);
 
 assert.equal((await runTool(agent, 'read_cypher', {})).isError, true, 'missing statement');
 assert.equal((await runTool(agent, 'read_cypher', { statement: 'RETURN 1', parameters: [1] })).isError, true, 'array parameters');
+assert.match((await runTool(agent, 'read_cypher', { statement: 'RETURN $x AS x', parameters: { $x: 7 } })).content, /7/, '$-prefixed parameter keys');
+assert.equal((await runTool(agent, 'read_cypher', { statement: 'RETURN 1 AS x', parameters: null })).isError, false, 'null parameters');
 assert.equal((await runTool(agent, 'drop_everything', {})).isError, true, 'unknown tool');
 
 // The stamp template from SKILL.md, through write_cypher.

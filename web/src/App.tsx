@@ -2062,7 +2062,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                     : workspace.note ?? 'In memory: opened files and CSVs are not saved. A reload starts fresh.'}
               </dd>
               <dt>Privacy</dt>
-              <dd>No API key needed · runs locally; only the Agent tab calls Anthropic, with your key</dd>
+              <dd>Zero cloud APIs · Relate WASM, local ONNX embeddings, and local/self-hosted LLM only (PII stays on device)</dd>
             </dl>
             {workspace?.mode === 'opfs' && (
               <button
@@ -2255,8 +2255,8 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                   setSideTab('agent');
                 }}
               >
-                <span className="guide-run-title">Ask the live agent</span>
-                <span className="guide-run-sub">Paste your Anthropic key. Claude runs Cypher on this graph, lights up what it reads, and stamps a judgment.</span>
+                <span className="guide-run-title">Ask the local agent</span>
+                <span className="guide-run-sub">Connect local Ollama or a self-hosted vLLM endpoint. Runs Cypher on this graph with zero cloud egress and stamps a judgment.</span>
               </button>
             </div>
             <ol className="guide-steps">
@@ -2319,7 +2319,6 @@ const TIER_TEXT: Record<AccountRiskRow['tier'], string> = {
   BENIGN: 't-forest',
 };
 
-/** One (:Judgment): agents (`actor: 'agent:…'`) get the crimson rule and the AGENT tag; cited ids redraw as a path. */
 /** One-click questions for the live agent, per case. */
 function agentSuggestions(dataset: DatasetKey, caseKind?: string): string[] {
   if (dataset === 'atlas' || dataset === 'icij' || (dataset === 'case' && caseKind === 'icij')) {
@@ -2347,6 +2346,7 @@ function surfaceCommands(dataset: DatasetKey, seed?: string): string {
   ].join('\n');
 }
 
+/** One (:Judgment): agents (`actor: 'agent:…'`) get the crimson rule and the AGENT tag; cited ids redraw as a path. */
 function JudgmentCard({ j, onCites }: { j: CaseJudgment; onCites: (j: CaseJudgment) => void }) {
   const agent = isAgentActor(j.actor);
   const cites = j.cites ?? [];
