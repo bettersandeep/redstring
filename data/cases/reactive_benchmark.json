@@ -1,0 +1,78 @@
+{
+  "dataset": "ibm_hi_small_0.parquet",
+  "parquet_rows": 4150000,
+  "edges_used": 3577950,
+  "laundering_edges": 4010,
+  "days_covered": 13.8,
+  "accounts": 415439,
+  "laundering_accounts": 5044,
+  "account_base_rate": 0.01214,
+  "supernode_degree_cap": 200,
+  "accounts_above_cap": 15,
+  "n_seeds": 150,
+  "ground_truth_ring_size_mean": 2.07,
+  "ground_truth_ring_size_median": 1.0,
+  "runtime_s": 0.4,
+  "methods": {
+    "unfiltered": {
+      "mean_accounts_to_review": 7.6,
+      "median_accounts_to_review": 3.5,
+      "max_accounts_to_review": 109,
+      "recall_mean": 1.0,
+      "recall_pooled": 1.0,
+      "precision_mean": 0.5024,
+      "precision_pooled": 0.2937,
+      "lift_mean": 41.38,
+      "lift_pooled": 24.19,
+      "seeds_with_full_ring_recovered": 150
+    },
+    "temporal_only": {
+      "mean_accounts_to_review": 6.3,
+      "median_accounts_to_review": 3.0,
+      "max_accounts_to_review": 91,
+      "recall_mean": 0.9825,
+      "recall_pooled": 0.9518,
+      "precision_mean": 0.593,
+      "precision_pooled": 0.3337,
+      "lift_mean": 48.84,
+      "lift_pooled": 27.48,
+      "seeds_with_full_ring_recovered": 144
+    },
+    "cap_only": {
+      "mean_accounts_to_review": 7.6,
+      "median_accounts_to_review": 3.5,
+      "max_accounts_to_review": 109,
+      "recall_mean": 1.0,
+      "recall_pooled": 1.0,
+      "precision_mean": 0.5024,
+      "precision_pooled": 0.2937,
+      "lift_mean": 41.38,
+      "lift_pooled": 24.19,
+      "seeds_with_full_ring_recovered": 150
+    },
+    "redstring": {
+      "mean_accounts_to_review": 6.3,
+      "median_accounts_to_review": 3.0,
+      "max_accounts_to_review": 91,
+      "recall_mean": 0.9825,
+      "recall_pooled": 0.9518,
+      "precision_mean": 0.593,
+      "precision_pooled": 0.3337,
+      "lift_mean": 48.84,
+      "lift_pooled": 27.48,
+      "seeds_with_full_ring_recovered": 144
+    },
+    "random_budget": {
+      "mean_accounts_to_review": 6.3,
+      "median_accounts_to_review": 3.0,
+      "max_accounts_to_review": 91,
+      "recall_mean": 0.8682,
+      "recall_pooled": 0.8682,
+      "precision_mean": 0.5017,
+      "precision_pooled": 0.3041,
+      "lift_mean": 41.32,
+      "lift_pooled": 25.05,
+      "seeds_with_full_ring_recovered": 120
+    }
+  }
+}
