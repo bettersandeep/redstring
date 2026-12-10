@@ -49,3 +49,8 @@ Licenses were checked on 2026-12-10 on the source pages listed below.
 - In this repo: `web/public/models/Xenova/all-MiniLM-L6-v2/` (`onnx/model_quantized.onnx`, int8, 23 MB, plus `config.json` and tokenizer files), unchanged from the Xenova repository.
   The browser loads these files from the same origin; it never contacts the Hugging Face hub.
 - Derived data: the `semantic` embeddings in `web/public/data/icij_case.json`, `bridge_atlas.json` and `mule_case.json`, and `n.emb` in the `.rl` cases, keep the license of the data they describe (see above).
+
+## Fonts
+
+- Instrument Serif, Inter and JetBrains Mono, self-hosted in `web/public/fonts/` (latin and latin-ext subsets from Google Fonts).
+- License: [SIL Open Font License 1.1](https://openfontlicense.org/).

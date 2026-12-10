@@ -286,6 +286,8 @@ export function App() {
   const [xrayOpen, setXrayOpen] = useState<boolean>(false);
   const [customCypher, setCustomCypher] = useState<string>('');
   const [lastRun, setLastRun] = useState<QueryRun | null>(null);
+  const lastRunRef = useRef<QueryRun | null>(null);
+  lastRunRef.current = lastRun;
   const [guideOpen, setGuideOpen] = useState<boolean>(() => !localStorage.getItem('redstring-guide-seen'));
   const [csvModal, setCsvModal] = useState<CsvModal | null>(null);
   const [dragOver, setDragOver] = useState<boolean>(false);
@@ -566,7 +568,10 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
   async function showSemanticHit(h: SemanticHit) {
     setWalk(null);
     await showView({ focus: [h.id, ...h.twinIds, ...h.neighbours.map((n) => n.id)], flagged: [h.id, ...h.twinIds], path: [] });
+    // Opening the dossier runs its own queries; keep the hybrid search as the board's headline query.
+    const searchRun = lastRunRef.current;
     await handleSelectNode({ id: h.id, label: clip(h.name), fullLabel: h.name, type: h.label, flagged: true });
+    if (searchRun) setLastRun(searchRun);
   }
 
   /** Draw a judgment's cited node ids as a path on the board. */
