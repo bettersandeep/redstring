@@ -8,7 +8,7 @@ interface Envelope {
   elapsed_ms?: number;
 }
 
-export type DatasetKey = 'ibm' | 'paysim' | 'elliptic' | 'icij' | 'custom';
+export type DatasetKey = 'ibm' | 'paysim' | 'elliptic' | 'icij' | 'custom' | 'case';
 
 export interface QueryRun {
   label: string;
@@ -176,6 +176,9 @@ RETURN reach_a, count(DISTINCT m) AS reach_b`;
 
 const num = (v: unknown): number => Number(v ?? 0) || 0;
 
+/** Label / relationship type from bundle data, made safe to splice into Cypher. */
+const ident = (v: unknown, fallback: string): string => String(v ?? '').replace(/[^A-Za-z0-9_]/g, '_') || fallback;
+
 let wasmReady = false;
 
 export async function ensureWasm(): Promise<void> {
@@ -221,41 +224,48 @@ export class RedStringEngine {
     return result;
   }
 
+  /** Bulk-load a transaction bundle. `devices`, `ips`, `infra_links` and `proactive_scan` are optional (blind / extracted cases omit them). */
   loadMuleBundle(bundle: any): { loadMs: number; nodes: number; edges: number } {
     if (!this.db) throw new Error('RelateDB not initialized');
     const t0 = performance.now();
+    const accounts = (bundle.accounts ?? []) as any[];
+    const devices = (bundle.devices ?? []) as any[];
+    const ips = (bundle.ips ?? []) as any[];
+    const txs = (bundle.transactions ?? []) as any[];
+    const infra = (bundle.infra_links ?? []) as Array<[string, string, string]>;
 
-    // Bulk load via UNWIND parameters (fast, zero escaping bugs!)
-    this.db.execute(
-      `UNWIND $rows AS r
-       CREATE (:Account {
-         id: r.id,
-         bank_id: r.bank_id,
-         holder_name: r.holder_name,
-         account_age_days: r.account_age_days,
-         is_laundering_gt: r.is_laundering_ground_truth,
-         total_in: r.total_in,
-         total_out: r.total_out
-       })`,
-      JSON.stringify({ rows: bundle.accounts }),
-    );
+    for (let i = 0; i < accounts.length; i += 500) {
+      this.mustExecute(
+        `UNWIND $rows AS r
+         CREATE (:Account {
+           id: r.id,
+           bank_id: r.bank_id,
+           holder_name: r.holder_name,
+           account_age_days: r.account_age_days,
+           is_laundering_gt: r.is_laundering_ground_truth,
+           total_in: r.total_in,
+           total_out: r.total_out
+         })`,
+        { rows: accounts.slice(i, i + 500) },
+      );
+    }
+    if (devices.length > 0) {
+      this.mustExecute(
+        `UNWIND $rows AS r
+         CREATE (:Device {id: r.id, os: r.os, model: r.model, synthetic: true})`,
+        { rows: devices },
+      );
+    }
+    if (ips.length > 0) {
+      this.mustExecute(
+        `UNWIND $rows AS r
+         CREATE (:IPSubnet {id: r.cidr, cidr: r.cidr, country: r.country, vpn_proxy: r.vpn_proxy, synthetic: true})`,
+        { rows: ips },
+      );
+    }
 
-    this.db.execute(
-      `UNWIND $rows AS r
-       CREATE (:Device {id: r.id, os: r.os, model: r.model, synthetic: true})`,
-      JSON.stringify({ rows: bundle.devices }),
-    );
-
-    this.db.execute(
-      `UNWIND $rows AS r
-       CREATE (:IPSubnet {id: r.cidr, cidr: r.cidr, country: r.country, vpn_proxy: r.vpn_proxy, synthetic: true})`,
-      JSON.stringify({ rows: bundle.ips }),
-    );
-
-    // Load transactions in chunks of 300
-    const txs = bundle.transactions as any[];
     for (let i = 0; i < txs.length; i += 300) {
-      this.db.execute(
+      this.mustExecute(
         `UNWIND $rows AS r
          MATCH (a:Account {id: r.from_id}), (b:Account {id: r.to_id})
          CREATE (a)-[:SENT {
@@ -267,35 +277,35 @@ export class RedStringEngine {
            ts_str: r.ts_str,
            is_laundering: r.is_laundering
          }]->(b)`,
-        JSON.stringify({ rows: txs.slice(i, i + 300) }),
+        { rows: txs.slice(i, i + 300) },
       );
     }
 
-    // Load synthetic device & IP links
-    for (const [accId, rel, targetId] of bundle.infra_links as [string, string, string][]) {
+    // Synthetic device & IP links
+    for (const [accId, rel, targetId] of infra) {
       const label = rel === 'USED_DEVICE' ? 'Device' : 'IPSubnet';
-      this.db.execute(
+      this.mustExecute(
         `MATCH (a:Account {id: $accId}), (x:${label} {id: $targetId})
-         CREATE (a)-[:${rel} {synthetic: true}]->(x)`,
-        JSON.stringify({ accId, targetId }),
+         CREATE (a)-[:${ident(rel, 'LINKED_TO')} {synthetic: true}]->(x)`,
+        { accId, targetId },
       );
     }
 
     // Stamp proactive daily watchdog (:Judgment) nodes
-    const flagged = (bundle.proactive_scan?.flagged_accounts || []) as string[];
+    const flagged = (bundle.proactive_scan?.flagged_accounts ?? []) as string[];
     if (flagged.length > 0) {
-      this.db.execute(
+      this.mustExecute(
         `UNWIND $ids AS aid
          MATCH (a:Account {id: aid})
          CREATE (:Judgment {id: 'JDG-' + aid, actor: 'daily-mule-watchdog', status: 'FLAGGED_FOR_TRIAGE'})-[:DECIDED]->(a)`,
-        JSON.stringify({ ids: flagged }),
+        { ids: flagged },
       );
     }
 
     return {
       loadMs: Number((performance.now() - t0).toFixed(1)),
-      nodes: bundle.accounts.length + bundle.devices.length + bundle.ips.length,
-      edges: bundle.transactions.length + bundle.infra_links.length,
+      nodes: accounts.length + devices.length + ips.length,
+      edges: txs.length + infra.length,
     };
   }
 
@@ -306,11 +316,11 @@ export class RedStringEngine {
 
     const byLabel: Record<string, any[]> = {};
     for (const n of bundle.nodes as any[]) {
-      (byLabel[n.label] ||= []).push(n);
+      (byLabel[ident(n.label, 'Node')] ||= []).push(n);
     }
     for (const [label, rows] of Object.entries(byLabel)) {
       for (let i = 0; i < rows.length; i += 250) {
-        this.db.execute(
+        this.mustExecute(
           `UNWIND $rows AS r
            CREATE (:${label} {
              id: r.id,
@@ -319,23 +329,22 @@ export class RedStringEngine {
              countries: r.countries,
              source: r.source
            })`,
-          JSON.stringify({ rows: rows.slice(i, i + 250) }),
+          { rows: rows.slice(i, i + 250) },
         );
       }
     }
 
     const byType: Record<string, any[]> = {};
     for (const r of bundle.relationships as any[]) {
-      const safe = String(r.type || 'CONNECTED_TO').replace(/[^A-Za-z0-9_]/g, '_') || 'CONNECTED_TO';
-      (byType[safe] ||= []).push(r);
+      (byType[ident(r.type, 'CONNECTED_TO')] ||= []).push(r);
     }
     for (const [rtype, rows] of Object.entries(byType)) {
       for (let i = 0; i < rows.length; i += 250) {
-        this.db.execute(
+        this.mustExecute(
           `UNWIND $rows AS r
            MATCH (a {id: r.from_id}), (b {id: r.to_id})
            CREATE (a)-[:${rtype}]->(b)`,
-          JSON.stringify({ rows: rows.slice(i, i + 250) }),
+          { rows: rows.slice(i, i + 250) },
         );
       }
     }
