@@ -24,6 +24,7 @@ import base64
 import csv
 import json
 import os
+import shutil
 import re
 import subprocess
 import sys
@@ -34,7 +35,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-RELATE_BIN = os.environ.get("RELATE_BIN", os.path.expanduser("~/.local/bin/relate"))
+RELATE_BIN = os.environ.get("RELATE_BIN") or shutil.which("relate") or os.path.expanduser("~/.local/bin/relate")
 MODEL_ID = "Xenova/all-MiniLM-L6-v2"
 MODEL_DIR = ROOT / "web/public/models" / MODEL_ID
 DIMS = 384

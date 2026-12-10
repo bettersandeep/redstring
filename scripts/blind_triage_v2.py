@@ -17,7 +17,6 @@ import math
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import duckdb
 
 ROOT = Path(__file__).resolve().parent.parent
 K = 100
@@ -129,6 +128,7 @@ def case_accounts(con, seeds: list) -> list:
 
 
 def triage_all(parquet: str) -> list:
+    import duckdb  # lazy: verify_all imports this module without duckdb
     con = duckdb.connect(":memory:")
     frozen = []
     for lo, hi in windows(con, parquet):
@@ -171,6 +171,7 @@ def metrics(tp: int, flagged: int, pos: int, base: float) -> dict:
 
 def evaluate(parquet: str, frozen: list) -> dict:
     """The only function that reads the label column. Runs after every list is frozen."""
+    import duckdb  # lazy: verify_all imports this module without duckdb
     con = duckdb.connect(":memory:")
     methods = list(frozen[0]["lists"]) + ["case"]
     per_window = []

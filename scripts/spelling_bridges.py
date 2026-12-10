@@ -28,6 +28,7 @@ import argparse
 import csv
 import json
 import os
+import shutil
 import random
 import re
 import subprocess
@@ -39,7 +40,7 @@ from pathlib import Path
 import duckdb
 
 REPO = Path(__file__).resolve().parent.parent
-RELATE_BIN = os.environ.get("RELATE_BIN", os.path.expanduser("~/.local/bin/relate"))
+RELATE_BIN = os.environ.get("RELATE_BIN") or shutil.which("relate") or os.path.expanduser("~/.local/bin/relate")
 CSV_OPT = "all_varchar=true, header=true, quote='\"', escape='\"', delim=','"
 TABLES = {  # raw file stem -> (table, Relate label)
     "entities": ("entities", "Entity"),

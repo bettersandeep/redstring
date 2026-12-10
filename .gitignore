@@ -22,6 +22,9 @@ __pycache__/
 # Vercel project link
 .vercel/
 
+# Local agent worktrees and settings
+.claude/
+
 # Markdown stays local, except these
 *.md
 !/README.md

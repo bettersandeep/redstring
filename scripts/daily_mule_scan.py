@@ -27,10 +27,9 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import duckdb
 
 
-RELATE_BIN = os.environ.get("RELATE_BIN", os.path.expanduser("~/.local/bin/relate"))
+RELATE_BIN = os.environ.get("RELATE_BIN") or shutil.which("relate") or os.path.expanduser("~/.local/bin/relate")
 
 
 def parse_epoch(ts_str: str) -> int:
@@ -75,6 +74,7 @@ def make_fuzzy_variant(name: str, variant_idx: int) -> str:
 def slice_ibm_parquet(parquet_path: str, window_start: datetime, window_hours: int,
                       max_laundering_seeds: int = 25, max_benign_tx: int = 700):
     t0 = time.time()
+    import duckdb  # lazy: verify_all imports this module without duckdb
     con = duckdb.connect(":memory:")
     # IBM timestamps are 'YYYY/MM/DD HH:MM' strings, so lexicographic order == time order.
     w_lo = window_start.strftime("%Y/%m/%d %H:%M")
@@ -614,6 +614,7 @@ def blind_triage(parquet_path: str, window_start: datetime, window_hours: int,
                  n_seeds: int = 80, max_tx: int = 1200) -> dict:
     """Step 1. Label-free DuckDB triage. No SQL here may reference "Is Laundering"."""
     t0 = time.time()
+    import duckdb  # lazy: verify_all imports this module without duckdb
     con = duckdb.connect(":memory:")
     w_lo = window_start.strftime("%Y/%m/%d %H:%M")
     w_hi = (window_start + timedelta(hours=window_hours)).strftime("%Y/%m/%d %H:%M")
@@ -754,6 +755,7 @@ def blind_score(db_path: Path, run_ts: str) -> dict:
 
 def blind_attach_labels(parquet_path: str, db_path: Path, bundle: dict, w_lo: str, w_hi: str) -> dict:
     """Step 3a. Runs only after scoring. Reads held-out labels by Parquet row number and writes them to the .rl."""
+    import duckdb  # lazy: verify_all imports this module without duckdb
     con = duckdb.connect(":memory:")
     con.execute("CREATE TEMP TABLE slice_rows (rn BIGINT)")
     con.executemany("INSERT INTO slice_rows VALUES (?)", [(t["row"],) for t in bundle["transactions"]])
