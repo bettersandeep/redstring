@@ -1,103 +1,109 @@
-# Devpost Submission (ready to paste)
+# Devpost submission (ready to paste)
 
 Deadline: December 11, 2026, 6:00 PM PST.
-Replace https://github.com/bettersandeep/redstring, https://redstring-liart.vercel.app, and `<VIDEO_URL>` before you submit.
+Replace `<VIDEO_URL>` before you submit.
+Every number below comes from a file in the repo; the source is named next to it.
 
-## Project Name
+## Project name
 
 RedString
 
 ## Tagline
 
-A local-first universal graph investigator: load bank, mobile-money, Bitcoin, offshore, or your own CSV data, and follow the links that flat rules miss, fully on RelateDB.
+Follow the money across hops that flat bank rules never see, then hand the same Relate case file to an AI agent.
 
-## Inspiration
+## The problem (one line)
 
-Mule accounts move fraud money in minutes.
-Bank monitoring mostly scores one transaction at a time, so a ring that splits amounts, adds a hop, or waits 45 minutes slips through.
-Investigators also lose time because one person shows up under three spellings.
-Most tools also decide for you what "suspicious" means.
-We wanted an investigator that makes no assumptions, works on any transaction data, keeps sensitive case data on the analyst's machine, and is honest about how well it does.
+A fraud analyst gets a victim report, but the money already moved through several accounts in minutes, each one normal on its own, and the bank's flat rules score one transaction at a time.
 
 ## What it does
 
-- **3 open datasets, one picker:** IBM AMLworld (banks, 4.15M-row Parquet), PaySim (mobile money, 6.36M-row Parquet), and ICIJ Offshore Leaks (100% real shell companies). Each loads into RelateDB WASM in the browser tab.
-- **Universal CSV Column Mapper:** Drop any transaction export. 4 dropdowns (Source, Target, Amount, Timestamp) auto-guess headers such as `nameOrig`, `nameDest`, and `step`, with a 3-row tagged preview. Up to 20,000 rows, never uploaded.
-- **Zero-assumption Explore tab:** The board starts empty. Search a name or ID, trace a `SHORTEST 1` path of up to 6 hops between 2 IDs, or run the Pattern Finder (Pass-Through, Hubs, Cycles, Auto Risk) with sliders that are live Cypher parameters. Click any node, then **Expand +1 Hop** to walk outward.
-- **Analyst loop:** **Freeze / Cut Node** shows the 1-3 hop blast radius. **Confirm Suspicious** / **Whitelist Benign** write `(:Judgment)` audit nodes and re-score neighbors with 2-hop propagation.
-- **Merger (entity resolution):** Real ICIJ duplicates. Merging `BIGLAND ENTERPRISES INC.` = `BIGLAND ENTREPRISES INC.` bridges +9 nodes and turns "no connection" into a 1-hop path. Every merge is a reversible `[:SAME_AS]` edge with a `(:Judgment)` note.
-- **Evasion Lab (Flat Rules vs Cypher A/B):** 4 launderer tricks run as real Cypher writes against the planted calibration ring. On the clean ring every check is CAUGHT. After the tricks, 2 flat bank rules go MISSED while every graph check still catches the ring, because the pass-through check sums each mule's inflow and outflow inside the window. One click patches the 2 flat rules.
-- **Pipeline:** A DuckDB scan command writes a portable `.rl` case, stamps `(:Judgment)` alerts, and exports a Markdown Vault SAR. `--mode blind` holds labels out until after scoring.
-- **Evidence:** Film Reel time replay, Cypher X-Ray (exact query + `elapsed_ms`, editable), Seal Card (`.svg`), Export SAR (`.md`), and local MCP for Claude Desktop or Cursor.
+RedString is a financial-crime investigation desk built on Relate, Neo4j's embedded graph database.
+It runs in a browser tab with no server and no API key.
 
-## Honest evaluation
+1. **Load** a ledger in the browser (Relate WASM).
+2. **Catch what flat rules miss.**
+   In the Evasion A/B, the launderer splits, delays, adds a hop and swaps a device: 2 flat bank rules go MISSED, 3 graph checks stay CAUGHT (the fourth, a cycle check, is N/A on this loop-free ring).
+   The ring is planted calibration data, and the app says so (`web/src/walk.check.ts`).
+3. **Walk and merge** the ring in Cypher.
+   Auto-Walk follows the most suspicious real edge, one query per hop, to the cash-out.
+   A reversible `[:SAME_AS]` edge joins two spellings of one party.
+4. **Hand off** the case file to an AI agent over Relate MCP.
+   In a recorded session, Claude read the analyst's judgments, cited paths, disputed the analyst's merge ("`DEV-HERDER-01` supports common control, but not that these are one person"), and stamped its own `(:Judgment {actor: 'agent:claude'})` with 11 cited node ids.
+   The analyst then opens that case in the browser (`docs/mcp-session.md`).
 
-- **Blind run (no confirmation bias):** On the 24h window from 2022-09-01, the triage and the Cypher scorer never read the laundering labels, and no synthetic rings are injected. Result: 12 HIGH, 47 MEDIUM, 623 LOW across 682 accounts. **0 of 12 HIGH flags** were labelled laundering. The slice held 0 labelled positives, and the triage pool was only 1.06x the window base rate (0.183%). We publish this as is.
-- **Demo watchdog run:** 14 flagged accounts, 100% precision, 8.1% recall against 173 labelled accounts. 8 of the 14 are planted calibration-ring accounts, so precision is optimistic.
-- **Provenance:** IBM AMLworld and PaySim are simulated benchmarks. ICIJ is real. Synthetic IBM device/IP links and the 13 planted calibration accounts (`MULE-*`, `CYCLE-*`) with their transfers are marked `synthetic: true`; the app tags them **PLANTED CALIBRATION RING** and leaves them out of the "N of M real rows labelled illicit" line. The PaySim slice is built around labelled fraud, so that line is a sanity check, not a precision claim.
+At full scale, the entire ICIJ Offshore Leaks database sits in one Relate file, and RedString finds spelling bridges between networks that ICIJ never linked.
 
-## How we built it
+## Headline numbers
 
-- **RelateDB `v1.6.0`** in all 4 modes: `@relate/relate-wasm` in the browser, single-file `.rl` case stores, a Markdown Vault, and `relate serve --mcp`.
-- **Cypher 25** for everything: `SHORTEST 1` path finding, quantified path patterns, parameterized pass-through / hub / cycle finders, label-free risk signals, `[:SAME_AS]` merges, and bounded blast-radius queries.
-- **DuckDB** for out-of-core Parquet and CSV slicing (IBM 4.15M rows in under half a second, PaySim 6.36M rows, ICIJ CSVs).
-- **React + Vite + TypeScript + Cytoscape.js** for the zero-server investigator, with an RFC 4180 CSV parser and the column mapper.
-- **Python** pipeline (`daily_mule_scan.py`, `slice_open_datasets.py`, `slice_icij_case.py`, `verify_all.py`) and a **GitHub Actions** CI job that runs the build, the checks, and `verify_all.py` on every push.
+- **Full ICIJ Offshore Leaks in one Relate file:** 2,016,521 nodes, 3,339,264 relationships, 160 MB, built by `relate import` in 11.4 s (`data/findings/spelling-bridges.md`).
+- **749 strong-evidence spelling bridges** between separate connected components; **498** cross leaks (for example Panama Papers to Pandora Papers).
+- **Hand check of 50 random strong bridges:** 46 likely the same party, 4 unclear, **0 likely different**.
+- Honest limits: most strong bridges are unlinked duplicate records of one party across leaks; the weak tier (120,717) is mostly name collisions; big reach gains come from registered-agent hubs.
+- **Reactive benchmark** (150 seeds, IBM HI-Small, simulated): 98.2% recall vs 86.8% for random accounts at the same review budget; 59.3% precision vs 50.2% for the unfiltered 2-hop neighbourhood (`data/cases/reactive_benchmark.md`).
+- **Blind detection, reported as is:** v1 flagged 0 of 12 correctly (`data/cases/blind_digest.md`).
+  A pre-registered v2 did not beat v1: 2.00% precision (95% CI 0.92-4.29%) vs 3.67% (2.06-6.45%) (`data/cases/blind_triage_v2.md`).
+  So RedString is the investigation desk after detection, not a detector.
+- **Hybrid search** (10 ICIJ queries, precision at 5): 0.46 vector + full-text vs 0.36 vector only vs 0.28 full-text only (`data/findings/hybrid-search-eval.md`).
+- **Extension parity:** `relate run redstring walk` matches the browser on 75/75 seeds (`relate-extension/redstring/README.md`).
 
-## Challenges we ran into
+## How it uses Relate
 
-- Making one UI work on 4 very different graphs: money flow, Bitcoin UTXO flow with no amounts, and ownership links with no money at all.
-- Keeping multi-hop queries bounded so a busy hub does not blow up path counts. Quantifier bounds cannot be parameters, so the cycle slider is clamped to an integer literal.
-- Being honest about data. Our blind run found nothing on its day, and we report that instead of tuning thresholds on the labels.
-- Keeping the `.rl` file and the Markdown Vault in sync. `verify_all.py` checks that both return identical `Judgment -> Account` links.
+| Mode | What it does in RedString |
+|---|---|
+| Browser WASM, in-memory | The whole investigator, CSV imports and opened case files |
+| OPFS persistent store in a Web Worker | The analyst's judgments, merges and walk stamps survive a reload, on the device only |
+| Single-file `.rl` | Portable case files for the analyst, the CLI and the agent |
+| Markdown Vault (directory) | SAR notes humans read and Cypher queries (`data/cases/sar-vault/`) |
+| `relate serve --mcp` | The AI agent reads and writes judgments on the same case file |
+| `relate import` | Builds the full ICIJ store (2,016,521 nodes) |
+| Vector + full-text indexes | One hybrid Cypher (`db.index.vector.queryNodes` + `db.index.fulltext.queryNodes` + graph hops), local `all-MiniLM-L6-v2`, no API key |
+| Command extension | `relate run redstring walk / stamp / extract` |
 
-## Accomplishments that we're proud of
+Devpost mode filter: choose **In memory**, **Directory** and **Single file**.
 
-- The whole investigation runs locally: zero servers, zero API keys, zero uploaded PII.
-- Any transaction CSV becomes a graph in a few clicks.
-- Real entity-resolution wins on real ICIJ data.
-- The same case works 4 ways: browser, CLI, Markdown files, and an AI agent over MCP.
-- `python3 scripts/verify_all.py` passes 14/14 checks across the mule case, the ICIJ case, the Markdown Vault, the blind scan, and the extracted case.
+## Built with
 
-## What we learned
+Relate v1.6.0 (`@relate/relate-wasm`, `relate` CLI, `relate serve --mcp`, `relate import`, command extensions), Cypher 25, DuckDB, Python, TypeScript, React, Vite, Cytoscape.js, GitHub Actions, Vercel, Claude Code (for the recorded agent sessions over MCP).
 
-- Graph patterns survive evasion tactics that break per-transaction rules.
-- Letting the analyst set every threshold beats shipping fixed detectors.
-- A blind evaluation is humbling and necessary.
-- Storing analyst decisions as `(:Judgment)` nodes next to the evidence gives a free audit trail.
+## AI tools statement
 
-## What's next for RedString
+- AI coding agents were used to write much of the code and documentation, under the author's direction and review.
+- The logo was generated with an image model.
+- The in-product agent sessions (`docs/mcp-session.md`) used Claude via Claude Code, connected to the Relate MCP server.
+- No LLM and no API key is needed to use the product: the browser app, the CLI extension and every script run without one.
 
-- Better blind triage, so the candidate pool concentrates more laundering than the base rate.
-- Learned scoring on top of the Cypher signals, evaluated blind.
-- Shared vaults so several analysts can review the same case.
+## Third-party data and licenses
 
-## Relate Modes Used
+| Dataset | Real or simulated | License |
+|---|---|---|
+| ICIJ Offshore Leaks Database | Real public records | ODbL 1.0, contents CC BY-SA 3.0; attribution: ICIJ |
+| IBM Transactions for AML (AMLworld) `HI-Small` | Simulated; RedString adds a planted calibration ring and planted devices, flagged `synthetic: true` | CDLA-Sharing-1.0 |
+| PaySim | Simulated | CC BY-SA 4.0 |
+| all-MiniLM-L6-v2 embedding model (self-hosted, int8 ONNX) | Model | Apache-2.0 |
+| Elliptic | Removed (CC BY-NC-ND 4.0 does not allow sharing modified slices) | - |
 
-- [x] In-memory (Browser WASM, `@relate/relate-wasm`)
-- [x] Single-file `.rl` (`mule_daily_case.rl`, `paysim_case.rl`, `icij_offshore_case.rl`, `blind_scan_case.rl`)
-- [x] Directory / Markdown Vault (`data/cases/sar-vault/`)
-- [x] Built-in MCP (`relate serve --mcp`)
-
-## Built With
-
-`relatedb`, `relate`, `relate-wasm`, `cypher`, `webassembly`, `duckdb`, `parquet`, `python`, `typescript`, `react`, `vite`, `cytoscape`, `mcp`, `github-actions`, `icij-offshore-leaks`, `paysim`, `ibm-amlworld`
+Full attribution: `DATA_LICENSES.md`.
+Code license: MIT.
 
 ## Links
 
 - Repo: https://github.com/bettersandeep/redstring
-- Live demo (no login, no API key): https://redstring-liart.vercel.app
+- Live app: https://redstring-liart.vercel.app
+- Full ICIJ store (release asset): https://github.com/bettersandeep/redstring/releases/tag/data-icij-full-v1
 - Video: `<VIDEO_URL>`
 
-## Pre-Submit Checklist
+## Pre-submit checklist (official rules)
 
-- [ ] GitHub repo is public and has the **`relate`** topic (Repo > About > gear icon > Topics). This is mandatory.
-- [ ] Relate modes declared on Devpost (In-memory, Single-file `.rl`, Markdown Vault, MCP).
-- [ ] Live demo URL opens with zero login and zero API keys, and all 4 datasets plus **Use Sample CSV** load.
-- [ ] Demo video is 3:00 or shorter, public or unlisted on YouTube, and linked.
-- [ ] `python3 scripts/verify_all.py` prints `ALL CHECKS PASSED` on a clean clone.
-- [ ] `cd web && npm install && npm run build` succeeds on a clean clone.
-- [ ] README numbers match `data/cases/daily_digest.md` and `data/cases/blind_digest.md`.
-- [ ] No `*.auth-token` files committed.
-- [ ] Data provenance stated: IBM AMLworld and PaySim are simulated, ICIJ is real.
-- [ ] All Devpost fields above pasted, with screenshots of the Explore Pattern Finder, the Evasion matrix, the ICIJ merge, and the terminal `verify_all.py` output.
+- [ ] Public GitHub repo with the `relate` topic (and the recommended `relate-neo4j-hackathon` topic).
+- [ ] Open-source license file present (MIT, `LICENSE`).
+- [ ] README has setup instructions and the template headings "How it uses Relate" (mode, why this mode, what the graph models) and "Where the data lives".
+- [ ] Persistent store judges can inspect: committed `.rl` files and `data/cases/sar-vault/`.
+- [ ] Demo video of at most 2 minutes, public, no login (`docs/demo-script.md` runs 1:55).
+- [ ] Live link works with no login and no API key.
+- [ ] Statement of Relate capabilities, third-party tools and AI tools (sections above).
+- [ ] Third-party data licenses respected and attributed (`DATA_LICENSES.md`).
+- [ ] Relate modes selected on Devpost: In memory, Directory, Single file.
+- [ ] Repo homepage set to the live URL.
+- [ ] CI badge green on `main`.
+- [ ] Submit only after Sandeep says so.
