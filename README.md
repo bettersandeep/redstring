@@ -13,7 +13,9 @@
 No login, no server: Relate runs in your browser tab.
 Paste an Anthropic key in the **Agent** tab to let Claude investigate the same graph live; everything else needs no key.
 
-![RedString on the live app](docs/hero.gif)
+![QUANTOCK LIMITED in the Panama Papers and the Pandora Papers: two unlinked islands, one [:SAME_AS] edge, connected in 1 hop](docs/hero.gif)
+
+*Recorded on the live app (the Real data guided case). Real ICIJ records; a bridge is a lead with evidence, not a proven identity.*
 
 RedString is a financial-crime investigation desk built on [Relate](https://relatedb.ai/) (Neo4j's embedded graph database, v1.6.0).
 An analyst walks and merges a money or ownership network in Cypher and stamps judgments into one Relate case file.
