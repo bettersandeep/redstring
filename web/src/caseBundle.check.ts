@@ -1,6 +1,6 @@
 // Run: npx esbuild src/caseBundle.check.ts --bundle --platform=node --format=esm --outfile=/tmp/rs-check.mjs && node /tmp/rs-check.mjs
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { initSync } from '@relate/relate-wasm';
 import { labelsCsv, parseCaseBundle } from './caseBundle';
 import { RedStringEngine, computeNameCandidates, fulltextQuery } from './relateEngine';
@@ -26,9 +26,7 @@ assert.equal(fulltextQuery('bigland~'), 'bigland~', 'Lucene syntax passes throug
 initSync({ module: readFileSync('node_modules/@relate/relate-wasm/relate_bg.wasm') });
 const engine = new RedStringEngine();
 const read = (f: string) => parseCaseBundle(readFileSync(f, 'utf8'));
-const files = ['../data/cases/blind_case.json', ...['mule', 'paysim', 'icij', 'sample_agent', 'agent_roundtrip'].map((f) => `public/data/${f}_case.json`)].filter(
-  (f) => existsSync(f) || !f.includes('agent_roundtrip'), // the real agent session file lands after phase 3 merges
-);
+const files = ['../data/cases/blind_case.json', ...['mule', 'paysim', 'icij', 'agent_roundtrip'].map((f) => `public/data/${f}_case.json`)];
 for (const f of files) {
   const b = read(f);
   await engine.initFresh();
@@ -94,17 +92,17 @@ assert.equal(ws.frozen, 'MULE-HUB1');
 assert.deepEqual(ws.feedback, [['MULE-L3', 'CONFIRMED_MULE']]);
 assert.deepEqual(engine.freezeBlast('MULE-HUB1').blast.cutOffIds.sort(), ['MULE-CASH', 'MULE-L2A', 'MULE-L2B', 'MULE-L3']);
 
-// The sample agent case cites real, connected paths.
+// The real agent session case (docs/mcp-session.md): analyst and Claude judgments, every cited id exists.
 await engine.initFresh();
-const sample = read('public/data/sample_agent_case.json');
-engine.importBundle(sample.kind, sample.data);
-for (const j of sample.data.judgments) {
-  assert.ok(j.actor.startsWith('agent:'), `${j.id} is an agent judgment`);
-  const cites = j.cites ?? [];
-  for (let i = 1; i < cites.length; i++) {
-    const n = engine.run('hop', 'MATCH (a {id: $a})--(b {id: $b}) RETURN count(*) AS n', { a: cites[i - 1], b: cites[i] }).rows[0].n;
-    assert.ok(Number(n) > 0, `${j.id}: ${cites[i - 1]} - ${cites[i]} is a real link`);
+const session = read('public/data/agent_roundtrip_case.json');
+engine.importBundle(session.kind, session.data);
+const actors = new Set(engine.judgments().map((j) => j.actor));
+assert.ok(actors.has('analyst') && actors.has('agent:claude'), 'analyst and agent:claude judgments both load');
+for (const j of session.data.judgments) {
+  for (const id of j.cites ?? []) {
+    const n = engine.run('cited', 'MATCH (n {id: $id}) RETURN count(n) AS n', { id }).rows[0].n;
+    assert.ok(Number(n) > 0, `${j.id}: cited ${id} exists`);
   }
 }
-assert.equal(engine.judgments().filter((j) => j.actor.startsWith('agent:')).length, 2);
+assert.equal(engine.run('sa', "MATCH (:Account {id: 'MULE-HUB1'})-[:SAME_AS]-(:Account {id: 'MULE-L2B'}) RETURN count(*) AS n").rows[0].n, 1, 'SAME_AS merge loads');
 console.log('caseBundle.check: all passed');

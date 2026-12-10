@@ -67,7 +67,7 @@ const DATASETS: Array<{ key: Exclude<DatasetKey, 'custom' | 'case'>; label: stri
 
 const LOAD_CSV = '__load_csv';
 const OPEN_CASE = '__open_case';
-const SAMPLE_AGENT_CASE = '__sample_agent_case';
+const AGENT_SESSION_CASE = '__agent_session_case';
 const DATASET_KEY = 'redstring-dataset';
 const EMPTY_VIEW: View = { focus: [], flagged: [], path: [] };
 const NO_EVASION: EvasionState = { smurfed: false, extraHop: false, delayed: false, burnerDevice: false };
@@ -735,16 +735,16 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     }
   }
 
-  async function openSampleAgentCase() {
+  async function openAgentSessionCase() {
     try {
-      const name = 'sample_agent_case.json';
+      const name = 'agent_roundtrip_case.json';
       const bundle = parseCaseBundle(await (await fetch(`data/${name}`)).text());
       const src = { name, bundle };
       setCaseSource(src);
       setSideTab('explore');
       await switchDataset('case', { caseFile: src });
     } catch (err) {
-      setLoadError(`Cannot open the sample agent case: ${err instanceof Error ? err.message : String(err)}`);
+      setLoadError(`Cannot open the agent session case: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -986,7 +986,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
             onChange={(e) => {
               if (e.target.value === LOAD_CSV) setCsvModal({ name: '', csv: null, mapping: { source: -1, target: -1, amount: -1, ts: -1 }, error: null });
               else if (e.target.value === OPEN_CASE) caseInputRef.current?.click();
-              else if (e.target.value === SAMPLE_AGENT_CASE) void openSampleAgentCase();
+              else if (e.target.value === AGENT_SESSION_CASE) void openAgentSessionCase();
               else if (e.target.value === 'case') switchDataset('case', { caseFile: caseSource }).catch(() => undefined);
               else if (e.target.value === 'custom') switchDataset('custom', { csv: csvSource }).catch(() => undefined);
               else switchDataset(e.target.value as DatasetKey).catch(() => undefined);
@@ -1001,7 +1001,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
             {caseSource && <option value="case">{datasetLabel('case', caseSource.name)}</option>}
             <option value={LOAD_CSV}>Load Your Own CSV…</option>
             <option value={OPEN_CASE}>Open Case File (.json)…</option>
-            <option value={SAMPLE_AGENT_CASE}>Open Sample Agent Case</option>
+            <option value={AGENT_SESSION_CASE}>Open Real Agent Session (Claude over MCP)</option>
           </select>
           <input
             ref={caseInputRef}

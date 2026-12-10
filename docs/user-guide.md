@@ -155,7 +155,7 @@ The **Dataset** picker has these choices:
 | **ICIJ Offshore (Real Shells)** | 640 nodes (486 shell entities, 118 officers, 36 intermediaries) and 600 ownership links. | 100% real public records. No fraud labels. |
 | **Load Your Own CSV…** | Opens the Column Mapper. See [section 13](#13-load-your-own-csv-column-mapper). | Your data, read only in this tab. |
 | **Open Case File (.json)…** | Opens a case bundle, for example one from `extract_case.py`, from **Export Case**, or from an AI agent. Its `judgments` become `(:Judgment)-[:DECIDED]->(target)` nodes. | Your file, read only in this tab. |
-| **Open Sample Agent Case** | The IBM case plus 2 hand-written agent judgments that cite real paths of the planted ring. The first cited path is drawn on open. | Synthetic sample; it says so in each note. |
+| **Open Real Agent Session (Claude over MCP)** | The IBM case after a recorded session: an analyst's 2 judgments and the [:SAME_AS] merge, plus the judgment Claude wrote over Relate MCP, citing 11 nodes. Transcript: `docs/mcp-session.md`. | The ring is planted calibration data, and both the analyst and the agent say so. |
 
 After you load a CSV, a **Your CSV · *filename*** choice also appears in the picker.
 
