@@ -26,15 +26,15 @@ We wanted an investigator that makes no assumptions, works on any transaction da
 - **Zero-assumption Explore tab:** The board starts empty. Search a name or ID, trace a `SHORTEST 1` path of up to 6 hops between 2 IDs, or run the Pattern Finder (Pass-Through, Hubs, Cycles, Auto Risk) with sliders that are live Cypher parameters. Click any node, then **Expand +1 Hop** to walk outward.
 - **Analyst loop:** **Freeze / Cut Node** shows the 1-3 hop blast radius. **Confirm Suspicious** / **Whitelist Benign** write `(:Judgment)` audit nodes and re-score neighbors with 2-hop propagation.
 - **Merger (entity resolution):** Real ICIJ duplicates. Merging `BIGLAND ENTERPRISES INC.` = `BIGLAND ENTREPRISES INC.` bridges +9 nodes and turns "no connection" into a 1-hop path. Every merge is a reversible `[:SAME_AS]` edge with a `(:Judgment)` note.
-- **Evasion Lab (Flat Rules vs Cypher A/B):** 4 launderer tricks run as real Cypher writes. 2 flat bank rules go MISSED while graph checks still catch the ring. One click patches the rules with a `-[:SENT]->{2,5}` quantified path.
-- **Pipeline:** A nightly DuckDB scan writes a portable `.rl` case, stamps `(:Judgment)` alerts, exports a Markdown Vault SAR, and runs on a GitHub Actions cron. `--mode blind` holds labels out until after scoring.
-- **Evidence:** Film Reel time replay, Cypher X-Ray (exact query + `elapsed_ms`, editable), Seal Card (`.svg`), Export SAR (`.md`), and local MCP for Claude Desktop or Cursor.
+- **Evasion Lab (Flat Rules vs Cypher A/B):** 4 launderer tricks run as real Cypher writes against the planted calibration ring. On the clean ring every check is CAUGHT. After the tricks, 2 flat bank rules go MISSED while every graph check still catches the ring, because the pass-through check sums each mule's inflow and outflow inside the window. One click patches the 2 flat rules.
+- **Pipeline:** A DuckDB scan command writes a portable `.rl` case, stamps `(:Judgment)` alerts, and exports a Markdown Vault SAR. `--mode blind` holds labels out until after scoring.
+- **Evidence:** Film Reel time replay (not on Elliptic, which has no timestamps), Cypher X-Ray (exact query + `elapsed_ms`, editable), Seal Card (`.svg`), Export SAR (`.md`), and local MCP for Claude Desktop or Cursor.
 
 ## Honest evaluation
 
 - **Blind run (no confirmation bias):** On the 24h window from 2022-09-01, the triage and the Cypher scorer never read the laundering labels, and no synthetic rings are injected. Result: 12 HIGH, 47 MEDIUM, 623 LOW across 682 accounts. **0 of 12 HIGH flags** were labelled laundering. The slice held 0 labelled positives, and the triage pool was only 1.06x the window base rate (0.183%). We publish this as is.
-- **Demo watchdog run:** 14 flagged accounts, 100% precision, 8.1% recall against 173 labelled accounts. This run includes synthetic calibration rings, so precision is optimistic.
-- **Provenance:** IBM AMLworld and PaySim are simulated benchmarks. Elliptic and ICIJ are real. Synthetic IBM device/IP links are marked `synthetic: true`. The PaySim and Elliptic slices are built around labelled fraud, so the in-app "N of M labelled illicit" line is a sanity check, not a precision claim.
+- **Demo watchdog run:** 14 flagged accounts, 100% precision, 8.1% recall against 173 labelled accounts. 8 of the 14 are planted calibration-ring accounts, so precision is optimistic.
+- **Provenance:** IBM AMLworld and PaySim are simulated benchmarks. Elliptic and ICIJ are real. Synthetic IBM device/IP links and the 13 planted calibration accounts (`MULE-*`, `CYCLE-*`) with their transfers are marked `synthetic: true`; the app tags them **PLANTED CALIBRATION RING** and leaves them out of the "N of M real rows labelled illicit" line. Elliptic has no timestamps, so no time-based signal runs on it. The PaySim and Elliptic slices are built around labelled fraud, so that line is a sanity check, not a precision claim.
 
 ## How we built it
 
@@ -42,7 +42,7 @@ We wanted an investigator that makes no assumptions, works on any transaction da
 - **Cypher 25** for everything: `SHORTEST 1` path finding, quantified path patterns, parameterized pass-through / hub / cycle finders, label-free risk signals, `[:SAME_AS]` merges, and bounded blast-radius queries.
 - **DuckDB** for out-of-core Parquet and CSV slicing (IBM 4.15M rows in under half a second, PaySim 6.36M rows, Elliptic edge list, ICIJ CSVs).
 - **React + Vite + TypeScript + Cytoscape.js** for the zero-server investigator, with an RFC 4180 CSV parser and the column mapper.
-- **Python** pipeline (`daily_mule_scan.py`, `slice_open_datasets.py`, `slice_icij_case.py`, `verify_all.py`) and a **GitHub Actions** daily cron.
+- **Python** pipeline (`daily_mule_scan.py`, `slice_open_datasets.py`, `slice_icij_case.py`, `verify_all.py`) and a **GitHub Actions** CI job that runs the build, the checks, and `verify_all.py` on every push.
 
 ## Challenges we ran into
 
@@ -57,7 +57,7 @@ We wanted an investigator that makes no assumptions, works on any transaction da
 - Any transaction CSV becomes a graph in a few clicks.
 - Real entity-resolution wins on real ICIJ data.
 - The same case works 4 ways: browser, CLI, Markdown files, and an AI agent over MCP.
-- `python3 scripts/verify_all.py` passes 12/12 checks across the mule case, the ICIJ case, the Markdown Vault, and the blind scan.
+- `python3 scripts/verify_all.py` passes 14/14 checks across the mule case, the ICIJ case, the Markdown Vault, the blind scan, and the extracted case.
 
 ## What we learned
 
