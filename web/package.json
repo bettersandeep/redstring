@@ -7,9 +7,10 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "check": "esbuild src/caseBundle.check.ts --bundle --platform=node --format=esm --outfile=/tmp/rs-check.mjs --log-level=warning && node /tmp/rs-check.mjs && esbuild src/walk.check.ts --bundle --platform=node --format=esm --outfile=/tmp/rs-walk.mjs --log-level=warning && node /tmp/rs-walk.mjs && esbuild src/bridgeAtlas.check.ts --bundle --platform=node --format=esm --outfile=/tmp/rs-atlas.mjs --log-level=warning && node /tmp/rs-atlas.mjs"
+    "check": "esbuild src/caseBundle.check.ts --bundle --platform=node --format=esm --outfile=/tmp/rs-check.mjs --log-level=warning && node /tmp/rs-check.mjs && esbuild src/walk.check.ts --bundle --platform=node --format=esm --outfile=/tmp/rs-walk.mjs --log-level=warning && node /tmp/rs-walk.mjs && esbuild src/bridgeAtlas.check.ts --bundle --platform=node --format=esm --outfile=/tmp/rs-atlas.mjs --log-level=warning && node /tmp/rs-atlas.mjs && esbuild src/semantic.check.ts --bundle --platform=node --format=esm --external:@huggingface/transformers --outfile=/tmp/rs-sem.mjs --log-level=warning && node /tmp/rs-sem.mjs"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@relate/relate-wasm": "^1.6.0",
     "cytoscape": "^3.30.4",
     "react": "^18.3.1",

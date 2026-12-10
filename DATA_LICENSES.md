@@ -39,3 +39,13 @@ Licenses were checked on 2026-12-10 on the source pages listed below.
 - RedString added data that is not from IBM: holder names, devices, IP subnets, name variants, and a planted calibration ring (`MULE-*`, `CYCLE-*`, `TX-RING-*`).
   Devices, IP subnets, their links, and the ring are marked `synthetic: true` in `mule_case.json`.
   Holder names (and the name variants among them) are generated for every account, because the source has no names.
+
+## Models
+
+### all-MiniLM-L6-v2 (sentence embeddings for Semantic Search)
+
+- Source: [sentence-transformers/all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2), ONNX conversion [Xenova/all-MiniLM-L6-v2](https://huggingface.co/Xenova/all-MiniLM-L6-v2).
+- License: [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) (both repositories).
+- In this repo: `web/public/models/Xenova/all-MiniLM-L6-v2/` (`onnx/model_quantized.onnx`, int8, 23 MB, plus `config.json` and tokenizer files), unchanged from the Xenova repository.
+  The browser loads these files from the same origin; it never contacts the Hugging Face hub.
+- Derived data: the `semantic` embeddings in `web/public/data/icij_case.json`, `bridge_atlas.json` and `mule_case.json`, and `n.emb` in the `.rl` cases, keep the license of the data they describe (see above).
