@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   base: './',
   plugins: [react()],
+  worker: { format: 'es' },
   build: {
     // transformers.js (588 kB, one module) loads only on the first Semantic Search.
     chunkSizeWarningLimit: 650,

@@ -886,6 +886,9 @@ button {
   padding: 6px 10px;
   margin-left: -10px;
   background: rgba(245, 242, 234, 0.92);
+  flex-wrap: wrap;
+  row-gap: 4px;
+  max-width: calc(100% - 80px);
 }
 
 .legend-item {
@@ -904,9 +907,16 @@ button {
 .legend-glyph.ring { border-radius: 50%; border: 2px solid var(--slate); background: #FFFDF9; }
 .legend-glyph.flag { border-radius: 50%; background: var(--crimson); }
 .legend-glyph.diamond { width: 8px; height: 8px; transform: rotate(45deg); background: var(--ink); border: 1px solid var(--crimson); }
+.legend-glyph.officer { border-radius: 50%; border: 2px solid var(--brass); background: #FFFDF9; }
 .legend-glyph.shell { border-radius: 2px; border: 2px solid var(--forest); background: #FFFDF9; }
 .legend-glyph.frozen { border-radius: 50%; border: 2px dashed var(--steel); background: #fff; }
 .legend-glyph.string { width: 16px; height: 0; border-top: 2px dashed var(--crimson); }
+.legend-glyph.lg-judgment { width: 8px; height: 8px; background: var(--ink); }
+.legend-glyph.lg-agent { width: 9px; height: 9px; border: 2px solid var(--crimson); background: #FFFDF9; }
+.legend-glyph.lg-cut { border-radius: 50%; border: 1.5px solid var(--steel); background: #E4E9F6; }
+.legend-glyph.lg-same { width: 16px; height: 4px; background: var(--crimson); box-shadow: 0 0 0 1px #FBF9F4; }
+.legend-glyph.lg-walk { width: 16px; height: 0; border-top: 3px solid var(--crimson); }
+.legend-glyph.lg-branch { border-radius: 50%; border: 2px solid var(--ink); background: #FFFDF9; box-shadow: 0 0 0 3px rgba(20, 22, 21, 0.08); }
 
 .canvas-controls {
   position: absolute;
@@ -1473,7 +1483,7 @@ button {
   overflow-y: auto;
   background: var(--ground);
   border-top: 3px solid var(--crimson);
-  padding: 28px 32px 26px;
+  padding: 24px 32px 22px;
   box-shadow: 0 30px 80px -30px rgba(20, 22, 21, 0.55);
 }
 
@@ -1511,7 +1521,7 @@ button {
 }
 
 .guide-lede {
-  margin: 0 0 18px;
+  margin: 0 0 14px;
   font-size: 13.5px;
   line-height: 1.55;
   color: var(--ink-2);
@@ -1529,7 +1539,7 @@ button {
   counter-increment: g;
   display: grid;
   grid-template-columns: 34px 1fr;
-  padding: 11px 0;
+  padding: 8px 0;
   border-bottom: 1px solid var(--rule);
   font-size: 13px;
   line-height: 1.5;
@@ -1571,7 +1581,7 @@ button {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 20px;
+  margin-top: 14px;
 }
 
 /* ---------- Responsive ---------- */
@@ -1765,3 +1775,259 @@ button {
   vertical-align: 1px;
 }
 .planted-tag.flush { margin-left: 0; }
+
+/* ---------- Scripted demo captions ---------- */
+.demo-caption {
+  position: absolute;
+  top: 14px;
+  left: 18px;
+  z-index: 5;
+  width: min(520px, calc(100% - 96px));
+  background: var(--ground);
+  border-top: 2px solid var(--crimson);
+  border-bottom: 1px solid var(--rule);
+  padding: 9px 12px 11px;
+  box-shadow: 0 10px 30px -18px rgba(20, 22, 21, 0.45);
+}
+
+.demo-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.demo-kicker {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--crimson);
+}
+
+.demo-text {
+  margin-top: 4px;
+  font-family: var(--font-serif);
+  font-size: 18px;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+/* ---------- Quick Guide runs ---------- */
+.guide-runs {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.guide-run {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  padding: 11px 14px 12px;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.guide-run:hover {
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.guide-run.primary {
+  background: var(--crimson);
+  border-color: var(--crimson);
+  color: #fff;
+}
+
+.guide-run.primary:hover {
+  background: var(--crimson-dark);
+  border-color: var(--crimson-dark);
+}
+
+.guide-run-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.guide-run-sub {
+  font-size: 12px;
+  line-height: 1.45;
+  opacity: 0.85;
+}
+
+.guide-more a {
+  color: var(--ink);
+  text-decoration-color: var(--rule);
+  text-underline-offset: 3px;
+}
+
+.guide-more a:hover {
+  color: var(--crimson);
+}
+
+/* ---------- Judgments (human, rule and agent) ---------- */
+.judgment-list {
+  border-top: 1px solid var(--rule);
+}
+
+.judgment {
+  display: grid;
+  gap: 5px;
+  padding: 9px 0 10px 10px;
+  border-bottom: 1px solid var(--rule);
+  border-left: 2px solid var(--rule);
+}
+
+.judgment.agent {
+  border-left-color: var(--crimson);
+}
+
+.judgment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  row-gap: 2px;
+  min-width: 0;
+}
+
+.judgment-actor {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.judgment.agent .judgment-actor {
+  color: var(--crimson);
+}
+
+.judgment-status {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.judgment-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.cite-path {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.cite-path .mono {
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+.cite-path:hover .mono {
+  color: var(--crimson);
+  text-decoration-color: var(--crimson);
+}
+
+.cite-label {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.agent-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 4px;
+  border: 1px solid var(--crimson);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.3;
+  color: var(--crimson);
+}
+
+.agent-tag.flush { margin-left: 0; }
+
+.mono-name {
+  font-family: var(--font-mono);
+  font-size: 15px;
+}
+
+/* ---------- Bridge Atlas ---------- */
+.bridge-facts {
+  display: grid;
+  gap: 4px;
+}
+
+.bridge-leaks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ink);
+}
+
+.bridge-leaks .join {
+  color: var(--ink-3);
+}
+
+.bridge-leaks .aside {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--crimson);
+}
+
+.bridge-tier {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: var(--ink-2);
+}
+
+.bridge-tier.strong {
+  color: var(--forest);
+  font-weight: 600;
+}
+
+.bridge-reach {
+  font-size: 10.5px;
+  color: var(--ink-2);
+}
+
+.text-link {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-underline-offset: 3px;
+}
+
+.text-link:hover {
+  color: var(--crimson);
+  text-decoration-color: var(--crimson);
+}
