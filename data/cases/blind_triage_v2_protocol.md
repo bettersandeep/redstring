@@ -92,4 +92,11 @@ Per window W and account a:
 
 ## Deviations
 
-None yet.
+No rule was changed after results were seen.
+
+1. Before the label run, a label-free dry run of the triage crashed on W5 (0 eligible accounts, empty seed list in the case expansion).
+   Fix: the case expansion returns an empty case for an empty seed list.
+   This matches the protocol ("all eligible accounts are flagged", here none).
+2. An editing slip removed the `eligible` count from the per-window JSON before the label run.
+   The counts are label-free and were printed in the run log; they were restored into the JSON from that log and the code was fixed.
+   The evaluation was not re-run.
