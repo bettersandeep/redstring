@@ -1,7 +1,6 @@
 import type { TxRow } from './relateEngine';
 
 export const MAX_CSV_ROWS = 20000;
-const REQUIRED = ['from_id', 'to_id', 'amount', 'ts'] as const;
 const OPTIONAL = ['holder_from', 'holder_to', 'currency', 'payment_format'] as const;
 
 /** RFC 4180 records: quoted fields, "" escapes, embedded commas/newlines, CRLF or LF. */
@@ -47,44 +46,100 @@ function parseTs(raw: string): number | null {
   return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
 }
 
-export function parseTransactionCsv(text: string): { rows: TxRow[]; errors: string[] } {
-  const records = parseRecords(text.replace(/^﻿/, ''));
-  if (records.length === 0) return { rows: [], errors: ['File is empty.'] };
+export interface CsvPreview {
+  header: string[];
+  preview: string[][];
+  rowCount: number;
+  records: string[][];
+}
 
-  const header = records[0].map((h) => h.trim().toLowerCase());
-  const col = (name: string) => header.indexOf(name);
-  const missing = REQUIRED.filter((c) => col(c) < 0);
-  if (missing.length > 0) {
-    return { rows: [], errors: [`Missing required column(s): ${missing.join(', ')}. Header must include from_id,to_id,amount,ts.`] };
-  }
-  if (records.length - 1 > MAX_CSV_ROWS) {
-    return { rows: [], errors: [`Too many rows (${records.length - 1}). Limit is ${MAX_CSV_ROWS} for in-browser analysis.`] };
-  }
+/** Column indexes; -1 = not mapped (amount defaults to 1, timestamp to row order). */
+export interface ColumnMapping {
+  source: number;
+  target: number;
+  amount: number;
+  ts: number;
+}
 
+export function readCsv(text: string): CsvPreview {
+  const records = parseRecords(text.replace(/^\uFEFF/, ''));
+  const header = (records[0] ?? []).map((h) => h.trim());
+  return { header, preview: records.slice(1, 4), rowCount: Math.max(0, records.length - 1), records };
+}
+
+// Strongest pattern first; the first unused header that matches wins.
+const GUESSES: Record<keyof ColumnMapping, RegExp[]> = {
+  source: [
+    /^(from|src|source|sender|orig|origin|payer|debtor)[ _]?(id|account|acct|acc|no|number)?$/i,
+    /^name_?orig$/i,
+    /(from|src|sender|orig|payer|debit)/i,
+  ],
+  target: [
+    /^(to|dst|dest|destination|target|receiver|recipient|beneficiary|payee|creditor)[ _]?(id|account|acct|acc|no|number)?$/i,
+    /^name_?dest$/i,
+    /(to_|dst|dest|receiv|recipient|beneficiar|payee|credit)/i,
+  ],
+  amount: [/^(amount|amt|value|sum)$/i, /(amount|amt|value)/i],
+  ts: [/^(ts|timestamp|time|date|datetime|step)$/i, /(timestamp|time|date)/i],
+};
+
+export function guessMapping(header: string[]): ColumnMapping {
+  const used = new Set<number>();
+  const pick = (field: keyof ColumnMapping): number => {
+    for (const re of GUESSES[field]) {
+      const i = header.findIndex((h, idx) => !used.has(idx) && re.test(h));
+      if (i >= 0) {
+        used.add(i);
+        return i;
+      }
+    }
+    return -1;
+  };
+  // Order matters: ids before amount so "from_amount"-style headers never steal the id slot.
+  const source = pick('source');
+  const target = pick('target');
+  return { source, target, amount: pick('amount'), ts: pick('ts') };
+}
+
+/** Map any CSV to TxRows. Bad rows are skipped and reported, never fatal unless nothing is usable. */
+export function mapTransactionCsv(
+  csv: CsvPreview,
+  m: ColumnMapping,
+): { rows: TxRow[]; skipped: number; errors: string[] } {
+  if (m.source < 0 || m.target < 0) return { rows: [], skipped: 0, errors: ['Pick a Source and a Target column.'] };
+  if (m.source === m.target) return { rows: [], skipped: 0, errors: ['Source and Target must be different columns.'] };
+  if (csv.rowCount > MAX_CSV_ROWS) {
+    return { rows: [], skipped: 0, errors: [`Too many rows (${csv.rowCount}). Limit is ${MAX_CSV_ROWS} for in-browser analysis.`] };
+  }
+  const lower = csv.header.map((h) => h.toLowerCase());
+  const extras = OPTIONAL.map((name) => [name, lower.indexOf(name)] as const).filter(([, i]) => i >= 0);
   const rows: TxRow[] = [];
   const errors: string[] = [];
-  for (let i = 1; i < records.length; i++) {
-    const rec = records[i];
-    const get = (name: string) => (rec[col(name)] ?? '').trim();
-    const from_id = get('from_id');
-    const to_id = get('to_id');
-    const amount = Number(get('amount').replace(/[$,\s]/g, ''));
-    const ts = parseTs(get('ts'));
+  let skipped = 0;
+  const reject = (msg: string) => {
+    skipped++;
+    if (errors.length < 3) errors.push(msg);
+  };
+  for (let i = 1; i < csv.records.length; i++) {
+    const rec = csv.records[i];
+    const get = (idx: number) => (rec[idx] ?? '').trim();
+    const from_id = get(m.source);
+    const to_id = get(m.target);
+    const amount = m.amount < 0 ? 1 : Math.abs(Number(get(m.amount).replace(/[^0-9.eE-]/g, '')));
+    const ts = m.ts < 0 ? i : parseTs(get(m.ts));
     const line = i + 1;
-    if (!from_id || !to_id) errors.push(`Line ${line}: from_id and to_id are required.`);
-    else if (from_id === to_id) errors.push(`Line ${line}: from_id equals to_id.`);
-    else if (!Number.isFinite(amount) || amount <= 0) errors.push(`Line ${line}: amount "${get('amount')}" is not a positive number.`);
-    else if (ts === null) errors.push(`Line ${line}: ts "${get('ts')}" is not a valid date or epoch.`);
+    if (!from_id || !to_id) reject(`Line ${line}: empty source or target.`);
+    else if (from_id === to_id) reject(`Line ${line}: source equals target.`);
+    else if (!Number.isFinite(amount) || amount === 0) reject(`Line ${line}: amount "${get(m.amount)}" is not a number.`);
+    else if (ts === null) reject(`Line ${line}: timestamp "${get(m.ts)}" is not a date or epoch.`);
     else {
       const row: TxRow = { from_id, to_id, amount, ts };
-      for (const opt of OPTIONAL) {
-        if (col(opt) >= 0 && get(opt)) row[opt] = get(opt);
-      }
+      for (const [name, idx] of extras) if (get(idx)) row[name] = get(idx);
       rows.push(row);
     }
-    if (errors.length >= 5) break;
   }
-  return { rows, errors };
+  if (rows.length === 0 && errors.length === 0) errors.push('No data rows found.');
+  return { rows, skipped, errors };
 }
 
 /** Sample: smurfing hub -> 2 layering mules -> collector, a 3-hop pass-through chain, a 4-account wash loop, plus benign noise. */

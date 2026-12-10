@@ -8,7 +8,7 @@ interface Envelope {
   elapsed_ms?: number;
 }
 
-export type CaseKind = 'mule' | 'icij';
+export type DatasetKey = 'ibm' | 'paysim' | 'elliptic' | 'icij' | 'custom';
 
 export interface QueryRun {
   label: string;
@@ -64,21 +64,6 @@ export interface MergeUnlock {
   reachBAfter: number;
 }
 
-export interface BenchmarkRow {
-  id: string;
-  title: string;
-  hits: number;
-  tp: number;
-  fp: number;
-  precision: number | null;
-  recall: number | null;
-}
-
-export interface Benchmark {
-  rows: BenchmarkRow[];
-  totalGt: number;
-}
-
 export interface EvasionResult {
   id: string;
   title: string;
@@ -95,12 +80,29 @@ export interface FreezeBlast {
   volumeHalted: number;
 }
 
-export interface Keystone {
+export type PatternMode = 'passthrough' | 'hubs' | 'cycles';
+
+export interface PatternParams {
+  minPassPct: number;
+  maxDelayMin: number;
+  minConnections: number;
+  maxLoopHops: number;
+  loopWindowMin: number;
+}
+
+export interface PatternRow {
   id: string;
-  holder: string;
-  downstream: number;
-  links: number;
-  volume: number;
+  label: string;
+  type: string;
+  metric: string;
+  detail: string;
+  groundTruth: boolean;
+}
+
+export interface NodeHit {
+  id: string;
+  label: string;
+  type: string;
   groundTruth: boolean;
 }
 
@@ -186,6 +188,8 @@ export async function ensureWasm(): Promise<void> {
 export class RedStringEngine {
   private db: RelateDb | null = null;
   public lastRun: QueryRun | null = null;
+  /** Money-flow relationship filter: `:SENT` for transaction data, any type for ICIJ ownership links. */
+  private flow = ':SENT';
 
   async initFresh(): Promise<void> {
     await ensureWasm();
@@ -194,6 +198,7 @@ export class RedStringEngine {
     }
     this.db = new RelateDb();
     this.db.setStatementTimeout(4000);
+    this.flow = ':SENT';
   }
 
   run(label: string, cypher: string, params?: Record<string, unknown>): QueryRun {
@@ -297,6 +302,7 @@ export class RedStringEngine {
   loadIcijBundle(bundle: any): { loadMs: number; nodes: number; edges: number } {
     if (!this.db) throw new Error('RelateDB not initialized');
     const t0 = performance.now();
+    this.flow = '';
 
     const byLabel: Record<string, any[]> = {};
     for (const n of bundle.nodes as any[]) {
@@ -341,8 +347,8 @@ export class RedStringEngine {
     };
   }
 
-  /** Bulk-load parsed CSV transactions, then stamp (:Judgment) on every account the 4 detectors flag. */
-  loadTransactionRows(rows: TxRow[]): { loadMs: number; nodes: number; edges: number; flagged: number } {
+  /** Bulk-load parsed CSV transactions as (:Account)-[:SENT]->(:Account). No rules run on load. */
+  loadTransactionRows(rows: TxRow[]): { loadMs: number; nodes: number; edges: number } {
     if (!this.db) throw new Error('RelateDB not initialized');
     const t0 = performance.now();
 
@@ -374,60 +380,17 @@ export class RedStringEngine {
       );
     }
 
-    const flagged = new Set<string>();
-    for (const d of MULE_DETECTORS) {
-      const r = this.run(d.title, `${d.match}\nUNWIND ${d.accounts} AS acc\nRETURN DISTINCT acc.id AS id`);
-      for (const row of r.rows) flagged.add(String(row.id));
-    }
-    if (flagged.size > 0) {
-      this.mustExecute(
-        `UNWIND $ids AS aid
-         MATCH (a:Account {id: aid})
-         CREATE (:Judgment {id: 'JDG-' + aid, actor: 'csv-import-scan', status: 'FLAGGED_FOR_TRIAGE'})-[:DECIDED]->(a)`,
-        { ids: Array.from(flagged) },
-      );
-    }
 
     return {
       loadMs: Number((performance.now() - t0).toFixed(1)),
       nodes: accounts.size,
       edges: rows.length,
-      flagged: flagged.size,
     };
   }
 
   private mustExecute(cypher: string, params: Record<string, unknown>): void {
     const r = this.run('Bulk Load', cypher, params);
     if (r.error) throw new Error(r.error);
-  }
-
-  /** Account-level TP / FP / precision / recall of each detector against a.is_laundering_gt. */
-  benchmark(): Benchmark {
-    const totalGt = num(
-      this.run('GT Total', `MATCH (a:Account) WHERE a.is_laundering_gt = true RETURN count(a) AS n`).rows[0]?.n,
-    );
-    const rows = MULE_DETECTORS.map((d) => {
-      const row =
-        this.run(
-          `Benchmark: ${d.title}`,
-          `${d.match}
-UNWIND ${d.accounts} AS acc
-WITH DISTINCT acc
-RETURN count(acc) AS hits, sum(CASE WHEN acc.is_laundering_gt = true THEN 1 ELSE 0 END) AS tp`,
-        ).rows[0] ?? {};
-      const hits = num(row.hits);
-      const tp = num(row.tp);
-      return {
-        id: d.id,
-        title: d.title,
-        hits,
-        tp,
-        fp: hits - tp,
-        precision: hits > 0 ? tp / hits : null,
-        recall: totalGt > 0 ? tp / totalGt : null,
-      };
-    });
-    return { rows, totalGt };
   }
 
   private reach(aId: string, bId: string): { a: number; b: number } {
@@ -496,10 +459,10 @@ RETURN removed`,
   freezeBlast(tid: string): { run: QueryRun; blast: FreezeBlast } {
     const run = this.run(
       'Freeze Blast Radius (1..3 hops)',
-      `MATCH (target:Account {id: $tid})
-OPTIONAL MATCH (target)-[:SENT]->{1,3}(downstream:Account)
+      `MATCH (target {id: $tid})
+OPTIONAL MATCH (target)-[${this.flow}]->{1,3}(downstream) WHERE NOT downstream:Judgment
 WITH target, count(DISTINCT downstream) AS downstream_accounts
-OPTIONAL MATCH (target)-[t:SENT]-(:Account)
+OPTIONAL MATCH (target)-[t${this.flow}]-(other) WHERE NOT other:Judgment
 RETURN downstream_accounts, count(t) AS direct_transfers_cut,
        round(coalesce(sum(t.amount), 0), 2) AS volume_halted`,
       { tid },
@@ -512,33 +475,6 @@ RETURN downstream_accounts, count(t) AS direct_transfers_cut,
         directTransfersCut: num(row.direct_transfers_cut),
         volumeHalted: num(row.volume_halted),
       },
-    };
-  }
-
-  /** Flagged accounts ranked by how much bounded downstream flow a single freeze would cut. */
-  keystones(): { run: QueryRun; rows: Keystone[] } {
-    const run = this.run(
-      'Top 5 Keystone Mules',
-      `MATCH (:Judgment {status: 'FLAGGED_FOR_TRIAGE'})-[:DECIDED]->(a:Account)
-WHERE NOT EXISTS { MATCH (:Judgment {status: 'WHITELISTED_BENIGN'})-[:DECIDED]->(a) }
-WITH DISTINCT a
-OPTIONAL MATCH (a)-[:SENT]->{1,3}(d:Account)
-WITH a, count(DISTINCT d) AS downstream
-OPTIONAL MATCH (a)-[t:SENT]-(:Account)
-RETURN a.id AS id, a.holder_name AS holder, a.is_laundering_gt = true AS gt, downstream, count(t) AS links,
-       round(coalesce(sum(t.amount), 0), 2) AS volume
-ORDER BY downstream DESC, volume DESC LIMIT 5`,
-    );
-    return {
-      run,
-      rows: run.rows.map((r) => ({
-        id: String(r.id),
-        holder: String(r.holder ?? r.id),
-        downstream: num(r.downstream),
-        links: num(r.links),
-        volume: num(r.volume),
-        groundTruth: r.gt === true,
-      })),
     };
   }
 
@@ -593,7 +529,7 @@ ORDER BY downstream DESC, volume DESC LIMIT 5`,
   setAccountFeedback(accountId: string, status: FeedbackStatus | null): QueryRun {
     const run = this.run(
       status ? `Analyst Feedback: ${status}` : 'Analyst Feedback: Clear',
-      `MATCH (a:Account {id: $aid})
+      `MATCH (a {id: $aid}) WHERE NOT a:Judgment
 OPTIONAL MATCH (old:Judgment {actor: 'analyst-feedback'})-[:DECIDED]->(a)
 DETACH DELETE old
 WITH DISTINCT a
@@ -604,6 +540,105 @@ RETURN a.id AS account_id, s AS status`,
     );
     if (run.error) throw new Error(run.error);
     return run;
+  }
+  /** Case-insensitive id / name match over every non-audit node, top 8. */
+  searchNodes(query: string): NodeHit[] {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    const run = this.run(
+      'Search Nodes',
+      `MATCH (n) WHERE NOT n:Judgment
+  AND (toLower(n.id) CONTAINS $q OR toLower(coalesce(n.holder_name, n.name, '')) CONTAINS $q)
+RETURN n.id AS id, labels(n)[0] AS type, coalesce(n.holder_name, n.name, n.id) AS label,
+       coalesce(n.is_laundering_gt, false) AS gt
+ORDER BY CASE WHEN toLower(n.id) = $q THEN 0 ELSE 1 END, n.id LIMIT 8`,
+      { q },
+    );
+    return run.rows.map((r) => ({ id: String(r.id), label: String(r.label), type: String(r.type), groundTruth: r.gt === true }));
+  }
+
+  /** Every 1-hop neighbor id of a node, any relationship type, audit nodes excluded. */
+  neighborIds(id: string): string[] {
+    const run = this.run(
+      'Expand +1 Hop',
+      `MATCH (a {id: $id})--(b) WHERE NOT b:Judgment RETURN DISTINCT b.id AS id LIMIT 60`,
+      { id },
+    );
+    return run.rows.map((r) => String(r.id));
+  }
+
+  /** Undirected bounded shortest path, ignoring (:Judgment) audit nodes. */
+  shortestPath(from: string, to: string): { run: QueryRun; ids: string[] } {
+    const run = this.run(
+      'Find Connection (Shortest Path)',
+      `MATCH p = SHORTEST 1 (a {id: $from})-[*1..6]-(b {id: $to})
+WHERE NONE(n IN nodes(p) WHERE n:Judgment)
+RETURN [n IN nodes(p) | n.id] AS ids, length(p) AS hops`,
+      { from, to },
+    );
+    return { run, ids: ((run.rows[0]?.ids as unknown[] | undefined) ?? []).map(String) };
+  }
+
+  /** Threshold-driven structural search. Every threshold is a query parameter, none is hard-coded. */
+  findPattern(mode: PatternMode, p: PatternParams): { run: QueryRun; rows: PatternRow[] } {
+    const F = this.flow;
+    const head = `RETURN a.id AS id, labels(a)[0] AS type, coalesce(a.holder_name, a.name, a.id) AS label,
+       coalesce(a.is_laundering_gt, false) AS gt`;
+    let title: string;
+    let cypher: string;
+    let params: Record<string, unknown>;
+    let fmt: (r: Record<string, unknown>) => [metric: string, detail: string];
+    if (mode === 'passthrough') {
+      title = `Pass-Through ≥ ${p.minPassPct}%, ≤ ${p.maxDelayMin} min`;
+      params = { minRatio: p.minPassPct / 100, maxDelay: p.maxDelayMin * 60 };
+      cypher = `MATCH (s)-[i${F}]->(a)-[o${F}]->(d)
+WHERE NOT s:Judgment AND NOT a:Judgment AND s.id <> d.id
+  AND coalesce(o.ts, 0) >= coalesce(i.ts, 0) AND coalesce(o.ts, 0) - coalesce(i.ts, 0) <= $maxDelay
+WITH a, count(*) AS relays, min(coalesce(o.ts, 0) - coalesce(i.ts, 0)) AS fastest
+MATCH (a)<-[i2${F}]-(x) WHERE NOT x:Judgment
+WITH a, relays, fastest, sum(coalesce(i2.amount, 1)) AS total_in
+MATCH (a)-[o2${F}]->(y) WHERE NOT y:Judgment
+WITH a, relays, fastest, total_in, sum(coalesce(o2.amount, 1)) AS total_out
+WITH a, relays, fastest, total_in, total_out, toFloat(total_out) / total_in AS ratio
+WHERE ratio >= $minRatio AND ratio <= 1.1
+${head}, relays, fastest, round(ratio * 100) AS pct
+ORDER BY relays DESC, ratio DESC LIMIT 25`;
+      fmt = (r) => [`${num(r.pct)}%`, `${num(r.relays)} relay${num(r.relays) === 1 ? '' : 's'} · fastest ${Math.round(num(r.fastest) / 60)} min`];
+    } else if (mode === 'hubs') {
+      title = `Hubs ≥ ${p.minConnections} Connections`;
+      params = { minConn: p.minConnections };
+      cypher = `MATCH (a)-[r${F}]-(b)
+WHERE NOT a:Judgment AND NOT b:Judgment AND a.id <> b.id
+WITH a, count(DISTINCT b) AS degree, count(r) AS links,
+     sum(CASE WHEN startNode(r) = a THEN 1 ELSE 0 END) AS out_links
+WHERE degree >= $minConn
+${head}, degree, links - out_links AS in_links, out_links
+ORDER BY degree DESC, a.id LIMIT 25`;
+      fmt = (r) => [String(num(r.degree)), `${num(r.in_links)} in · ${num(r.out_links)} out`];
+    } else {
+      // Quantifier bounds cannot be parameters, so the slider value is clamped to an int literal.
+      const hops = Math.min(5, Math.max(2, Math.round(p.maxLoopHops)));
+      title = `Cycles ≤ ${hops} Hops, ≤ ${p.loopWindowMin} min`;
+      params = { window: p.loopWindowMin * 60 };
+      cypher = `MATCH p = (a)-[${F}]->{2,${hops}}(a)
+WHERE NOT a:Judgment
+WITH a, length(p) AS hops, [r IN relationships(p) | coalesce(r.ts, 0)] AS tss
+WITH a, hops, reduce(hi = tss[0], t IN tss | CASE WHEN t > hi THEN t ELSE hi END)
+            - reduce(lo = tss[0], t IN tss | CASE WHEN t < lo THEN t ELSE lo END) AS span
+WHERE span <= $window
+WITH a, count(*) AS loops, min(hops) AS shortest, min(span) AS tightest
+${head}, loops, shortest, tightest
+ORDER BY loops DESC, a.id LIMIT 25`;
+      fmt = (r) => [String(num(r.loops)), `shortest ${num(r.shortest)} hops · within ${Math.round(num(r.tightest) / 60)} min`];
+    }
+    const run = this.run(title, cypher, params);
+    return {
+      run,
+      rows: run.rows.map((r) => {
+        const [metric, detail] = fmt(r);
+        return { id: String(r.id), label: String(r.label), type: String(r.type), metric, detail, groundTruth: r.gt === true };
+      }),
+    };
   }
 }
 
@@ -625,17 +660,6 @@ WHERE a.id < b.id AND a.id < c.id AND a.id < d.id
   AND b.id <> c.id AND c.id <> d.id AND b.id <> d.id
   AND t2.ts >= t1.ts AND t3.ts >= t2.ts AND t4.ts >= t3.ts
   AND (t4.ts - t1.ts) <= 14400`;
-
-const HERDER_MATCH = `MATCH (a:Account)-[:USED_DEVICE|LOGGED_IN_FROM]->(infra)<-[:USED_DEVICE|LOGGED_IN_FROM]-(b:Account)
-WHERE a.id < b.id`;
-
-/** The 4 mule detectors, with the accounts each one flags (unwound as `acc`). */
-export const MULE_DETECTORS = [
-  { id: 'passthrough', title: 'Pass-Through Chain', match: PASSTHROUGH_MATCH, accounts: '[v, m1, m2, c]' },
-  { id: 'smurf_hub', title: 'Smurfing Hub', match: SMURF_MATCH, accounts: '[hub]' },
-  { id: 'cycle', title: 'Circular Cycle', match: CYCLE_MATCH, accounts: '[a, b, c, d]' },
-  { id: 'herder', title: 'Shared Herder Infra', match: HERDER_MATCH, accounts: '[a, b]' },
-] as const;
 
 const RING = `STARTS WITH 'MULE-'`;
 
@@ -720,106 +744,6 @@ OPTIONAL MATCH (a:Account)-[:USED_DEVICE|LOGGED_IN_FROM]->(x)<-[:USED_DEVICE|LOG
 WHERE a.id ${RING} AND b.id ${RING} AND a.id < b.id
 WITH paths, count(x) AS shared_infra
 RETURN paths + shared_infra AS hits`,
-  },
-];
-
-export const AUTO_RISK_LENS_ID = 'auto_risk';
-
-export const MULE_LENSES = [
-  {
-    id: AUTO_RISK_LENS_ID,
-    title: 'Auto Risk Scorer (0–100, Unlabeled)',
-    desc: 'Zero ground-truth labels: pass-through, fast relay, fan-in/out, loops and shared infra, plus analyst feedback and neighbor propagation.',
-    cypher: `MATCH (a:Account) WHERE a.risk_score > 0
-RETURN a.id AS account_id, a.holder_name AS holder, a.risk_score AS risk_score, a.risk_tier AS risk_tier
-ORDER BY a.risk_score DESC, a.id LIMIT 10`,
-  },
-  {
-    id: 'passthrough',
-    title: 'Rapid Pass-Through Chains',
-    desc: '3-hop layering within 60 min where 70–105% of value hops rapidly across mule accounts.',
-    cypher: `${PASSTHROUGH_MATCH}
-RETURN v.id AS victim, m1.id AS mule_1, m2.id AS mule_2, c.id AS collector,
-       t1.amount AS amt_in, t3.amount AS amt_out, (t3.ts - t1.ts) AS elapsed_sec
-ORDER BY amt_in DESC LIMIT 20`,
-  },
-  {
-    id: 'smurf_hub',
-    title: 'Fan-In / Fan-Out Smurfing Hubs',
-    desc: 'Mule aggregators receiving from ≥3 distinct senders and forwarding ≥75% within 2 hours.',
-    cypher: `${SMURF_MATCH}
-RETURN hub.id AS hub_id, hub.holder_name AS holder, senders, receivers,
-       round(total_in, 2) AS total_in, round(total_out, 2) AS total_out
-ORDER BY total_in DESC LIMIT 20`,
-  },
-  {
-    id: 'cycle',
-    title: 'Time-Ordered Circular Wash Loops',
-    desc: '4-account round-tripping loops where funds return to origin in chronological order.',
-    cypher: `${CYCLE_MATCH}
-RETURN a.id AS n1, b.id AS n2, c.id AS n3, d.id AS n4,
-       t1.amount AS start_amt, t4.amount AS return_amt, (t4.ts - t1.ts) AS loop_sec
-LIMIT 15`,
-  },
-  {
-    id: 'herder',
-    title: 'Shared Herder Infra (Red String)',
-    desc: 'Accounts that share a rooted device or VPN/IP subnet (synthetic infra overlay).',
-    cypher: `${HERDER_MATCH}
-RETURN labels(infra)[0] AS infra_type, infra.id AS infra_id,
-       a.id AS acc_a, b.id AS acc_b
-LIMIT 40`,
-  },
-  {
-    id: 'proactive',
-    title: 'Proactive Daily Alerts (:Judgment)',
-    desc: 'Accounts proactively flagged by the nightly DuckDB -> RelateDB watchdog.',
-    cypher: `MATCH (j:Judgment)-[:DECIDED]->(a:Account)
-RETURN j.id AS judgment_id, j.actor AS actor, j.status AS status,
-       a.id AS account_id, a.holder_name AS holder, a.is_laundering_gt AS ground_truth
-ORDER BY a.id LIMIT 40`,
-  },
-];
-
-export const ICIJ_LENSES = [
-  {
-    id: 'intermediary_hubs',
-    title: 'Top Offshore Intermediary Hubs',
-    desc: 'Real law firms & formation agents spinning up the most shell entities in this ICIJ slice.',
-    cypher: `MATCH (i:Intermediary)-[r]->(e:Entity)
-WITH i, count(DISTINCT e) AS shell_count, collect(DISTINCT e.jurisdiction)[0..4] AS jurisdictions
-RETURN i.id AS id, i.name AS intermediary, i.countries AS country, shell_count, jurisdictions
-ORDER BY shell_count DESC LIMIT 15`,
-  },
-  {
-    id: 'officer_chains',
-    title: '2-Hop Officer → Shell → Intermediary',
-    desc: 'Real beneficial-ownership chains connecting officers through shells to offshore agents.',
-    cypher: `MATCH (o:Officer)-[r1]->(e:Entity)<-[r2]-(i:Intermediary)
-RETURN o.id AS officer_id, o.name AS officer, e.id AS entity_id, e.name AS shell_company,
-       e.jurisdiction AS jurisdiction, i.id AS inter_id, i.name AS intermediary
-LIMIT 30`,
-  },
-  {
-    id: 'shared_officers',
-    title: 'Officers Controlling Multiple Shells',
-    desc: 'Real individuals appearing across ≥2 distinct offshore entities.',
-    cypher: `MATCH (o:Officer)-->(e:Entity)
-WITH o, count(DISTINCT e) AS entity_count, collect(DISTINCT e.id)[0..5] AS entities
-WHERE entity_count >= 2
-RETURN o.id AS officer_id, o.name AS officer, entity_count, entities
-ORDER BY entity_count DESC LIMIT 20`,
-  },
-  {
-    id: 'same_as_healed',
-    title: 'Entity-Resolved Bridges (:SAME_AS)',
-    desc: 'Hidden multi-hop paths revealed after merging fuzzy duplicate officer/entity names.',
-    cypher: `MATCH (a)-[:SAME_AS]-(b)
-OPTIONAL MATCH (a)--(n1)
-OPTIONAL MATCH (b)--(n2)
-RETURN a.id AS id_a, a.name AS name_a, b.id AS id_b, b.name AS name_b,
-       count(DISTINCT n1) + count(DISTINCT n2) AS combined_links
-LIMIT 25`,
   },
 ];
 

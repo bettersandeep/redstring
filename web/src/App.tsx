@@ -1,29 +1,36 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { generateSampleCsv, parseTransactionCsv } from './csvImport';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  generateSampleCsv,
+  guessMapping,
+  mapTransactionCsv,
+  readCsv,
+  type ColumnMapping,
+  type CsvPreview,
+} from './csvImport';
 import { buildEvidenceCardSvg } from './evidenceCard';
 import { GraphCanvas } from './GraphCanvas';
 import {
-  AUTO_RISK_LENS_ID,
-  ICIJ_LENSES,
-  MULE_LENSES,
   RedStringEngine,
   computeNameCandidates,
   type AccountRiskRow,
-  type Benchmark,
-  type CaseKind,
+  type DatasetKey,
   type DuplicateCandidate,
   type EvasionResult,
   type FeedbackStatus,
   type FreezeBlast,
   type GraphEdge,
   type GraphNode,
-  type Keystone,
   type MergeUnlock,
+  type NodeHit,
+  type PatternMode,
+  type PatternParams,
+  type PatternRow,
   type QueryRun,
   type TxRow,
 } from './relateEngine';
 
-type SideTab = 'lenses' | 'evasion' | 'merge' | 'watchdog';
+type SideTab = 'explore' | 'merger' | 'evasion' | 'pipeline';
+type FinderMode = PatternMode | 'risk';
 
 interface EvasionState {
   smurfed: boolean;
@@ -32,39 +39,104 @@ interface EvasionState {
   burnerDevice: boolean;
 }
 
+/** What the canvas shows: 1-hop neighborhood of `focus`, `flagged` in crimson, `path` edges in ink. */
+interface View {
+  focus: string[];
+  flagged: string[];
+  path: string[];
+}
+
+interface CsvModal {
+  name: string;
+  csv: CsvPreview | null;
+  mapping: ColumnMapping;
+  error: string | null;
+}
+
+const DATASETS: Array<{ key: Exclude<DatasetKey, 'custom'>; label: string; file: string; rl: string; labelled: boolean }> = [
+  { key: 'ibm', label: 'IBM AMLworld (Banks)', file: 'mule_case.json', rl: 'mule_daily_case.rl', labelled: true },
+  { key: 'paysim', label: 'PaySim (Mobile Money)', file: 'paysim_case.json', rl: 'paysim_case.rl', labelled: true },
+  { key: 'elliptic', label: 'Elliptic (Real Bitcoin)', file: 'elliptic_case.json', rl: 'elliptic_case.rl', labelled: true },
+  { key: 'icij', label: 'ICIJ Offshore (Real Shells)', file: 'icij_case.json', rl: 'icij_offshore_case.rl', labelled: false },
+];
+
+const LOAD_CSV = '__load_csv';
+const EMPTY_VIEW: View = { focus: [], flagged: [], path: [] };
+const NO_EVASION: EvasionState = { smurfed: false, extraHop: false, delayed: false, burnerDevice: false };
+const DEFAULT_PARAMS: PatternParams & { minScore: number } = {
+  minPassPct: 75,
+  maxDelayMin: 60,
+  minConnections: 5,
+  maxLoopHops: 4,
+  loopWindowMin: 240,
+  minScore: 35,
+};
+const RING_IDS = ['MULE-V01', 'MULE-V02', 'MULE-HUB1', 'MULE-L2A', 'MULE-L2B', 'MULE-GHOST', 'MULE-L3', 'MULE-CASH'];
+
+const SLIDERS: Record<FinderMode, Array<{ key: keyof typeof DEFAULT_PARAMS; label: string; min: number; max: number; step: number; unit: string }>> = {
+  passthrough: [
+    { key: 'minPassPct', label: 'Min Pass-Through', min: 50, max: 100, step: 5, unit: '%' },
+    { key: 'maxDelayMin', label: 'Max Hop Delay', min: 15, max: 240, step: 15, unit: ' min' },
+  ],
+  hubs: [{ key: 'minConnections', label: 'Min Connections', min: 2, max: 10, step: 1, unit: '' }],
+  cycles: [
+    { key: 'maxLoopHops', label: 'Max Loop Length', min: 2, max: 5, step: 1, unit: ' hops' },
+    { key: 'loopWindowMin', label: 'Max Loop Window', min: 15, max: 240, step: 15, unit: ' min' },
+  ],
+  risk: [{ key: 'minScore', label: 'Min Risk Score', min: 0, max: 100, step: 5, unit: '' }],
+};
+
+const MODES: Array<[FinderMode, string]> = [
+  ['passthrough', 'Pass-Through'],
+  ['hubs', 'Hubs'],
+  ['cycles', 'Cycles'],
+  ['risk', 'Auto Risk'],
+];
+
+const datasetLabel = (key: DatasetKey, csvName: string | null) =>
+  key === 'custom' ? `Your CSV · ${csvName ?? ''}` : DATASETS.find((d) => d.key === key)!.label;
+
+function download(name: string, body: string, type: string) {
+  const url = URL.createObjectURL(new Blob([body], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export function App() {
   const engineRef = useRef<RedStringEngine | null>(null);
-  const [caseKind, setCaseKind] = useState<CaseKind>('mule');
-  const [sideTab, setSideTab] = useState<SideTab>('lenses');
+  const [dataset, setDataset] = useState<DatasetKey>('ibm');
+  const [csvSource, setCsvSource] = useState<{ name: string; rows: TxRow[]; skipped: number } | null>(null);
+  const [sideTab, setSideTab] = useState<SideTab>('explore');
   const [loadingMsg, setLoadingMsg] = useState<string>('Booting @relate/relate-wasm v1.6.0…');
   const [caseMeta, setCaseMeta] = useState<any>(null);
   const [loadStats, setLoadStats] = useState<{ loadMs: number; nodes: number; edges: number } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [activeLens, setActiveLens] = useState<string>('passthrough');
-  const [lensCounts, setLensCounts] = useState<Record<string, number>>({});
   const [graphNodes, setGraphNodes] = useState<GraphNode[]>([]);
   const [graphEdges, setGraphEdges] = useState<GraphEdge[]>([]);
+  const viewRef = useRef<View>(EMPTY_VIEW);
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
   const [frozenId, setFrozenId] = useState<string | null>(null);
   const [freezeMetrics, setFreezeMetrics] = useState<FreezeBlast | null>(null);
-  const [keystones, setKeystones] = useState<Keystone[]>([]);
-  const [benchmark, setBenchmark] = useState<Benchmark | null>(null);
-  const [riskRows, setRiskRows] = useState<AccountRiskRow[]>([]);
+  const [feedback, setFeedback] = useState<Record<string, FeedbackStatus>>({});
   const [feedbackNote, setFeedbackNote] = useState<string | null>(null);
-  const [csvName, setCsvName] = useState<string | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
-  const [dragOver, setDragOver] = useState<boolean>(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  // Focus set of the current canvas, so freeze toggles re-render the same view.
-  const focusRef = useRef<Set<string>>(new Set());
+  const [riskRows, setRiskRows] = useState<AccountRiskRow[]>([]);
+
+  const [query, setQuery] = useState('');
+  const [hits, setHits] = useState<NodeHit[]>([]);
+  const [pathFrom, setPathFrom] = useState('');
+  const [pathTo, setPathTo] = useState('');
+  const [pathMsg, setPathMsg] = useState<string | null>(null);
+  const [finderMode, setFinderMode] = useState<FinderMode>('passthrough');
+  const [params, setParams] = useState(DEFAULT_PARAMS);
+  const [finderArmed, setFinderArmed] = useState(false);
+  const [patternRows, setPatternRows] = useState<PatternRow[] | null>(null);
 
   const [candidates, setCandidates] = useState<DuplicateCandidate[]>([]);
-  const [evasion, setEvasion] = useState<EvasionState>({
-    smurfed: false,
-    extraHop: false,
-    delayed: false,
-    burnerDevice: false,
-  });
+  const [evasion, setEvasion] = useState<EvasionState>(NO_EVASION);
   const [evasionMatrix, setEvasionMatrix] = useState<EvasionResult[]>([]);
   const [tightened, setTightened] = useState<boolean>(false);
 
@@ -72,6 +144,12 @@ export function App() {
   const [customCypher, setCustomCypher] = useState<string>('');
   const [lastRun, setLastRun] = useState<QueryRun | null>(null);
   const [guideOpen, setGuideOpen] = useState<boolean>(() => !localStorage.getItem('redstring-guide-seen'));
+  const [csvModal, setCsvModal] = useState<CsvModal | null>(null);
+  const [dragOver, setDragOver] = useState<boolean>(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const meta = DATASETS.find((d) => d.key === dataset);
+  const hasFlow = dataset !== 'icij';
 
   function closeGuide() {
     localStorage.setItem('redstring-guide-seen', '1');
@@ -79,36 +157,52 @@ export function App() {
   }
 
   useEffect(() => {
-    if (!guideOpen) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && closeGuide();
+    if (!guideOpen && !csvModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (csvModal) setCsvModal(null);
+      else closeGuide();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [guideOpen]);
+  }, [guideOpen, csvModal]);
 
-  async function bootCase(kind: CaseKind, csv?: { name: string; rows: TxRow[] }) {
-    setLoadingMsg(
-      csv
-        ? `Loading ${csv.name} into RelateDB WASM (0 network bytes)…`
-        : `Loading ${kind === 'mule' ? 'IBM AMLworld Daily Slice' : 'Real ICIJ Offshore Leaks'} into RelateDB WASM…`,
-    );
+  function record(run: QueryRun) {
+    setLastRun(run);
+    setCustomCypher(run.cypher);
+  }
+
+  async function bootDataset(key: DatasetKey, csv?: { name: string; rows: TxRow[] }) {
+    setLoadingMsg(`Loading ${csv ? csv.name : datasetLabel(key, null)} into RelateDB WASM…`);
     setSelectedNode(null);
     setFrozenId(null);
     setFreezeMetrics(null);
-    setEvasion({ smurfed: false, extraHop: false, delayed: false, burnerDevice: false });
-    setTightened(false);
+    setFeedback({});
     setFeedbackNote(null);
-    setCsvName(csv?.name ?? null);
+    setRiskRows([]);
+    setHits([]);
+    setQuery('');
+    setPathFrom('');
+    setPathTo('');
+    setPathMsg(null);
+    setFinderArmed(false);
+    setPatternRows(null);
+    setEvasion(NO_EVASION);
+    setTightened(false);
+    setEvasionMatrix([]);
+    setLastRun(null);
+    setCustomCypher('');
+    viewRef.current = EMPTY_VIEW;
+    setGraphNodes([]);
+    setGraphEdges([]);
 
-    if (!engineRef.current) {
-      engineRef.current = new RedStringEngine();
-    }
+    engineRef.current ??= new RedStringEngine();
     const engine = engineRef.current;
     await engine.initFresh();
 
     if (csv) {
-      const stats = engine.loadTransactionRows(csv.rows);
-      setLoadStats(stats);
-      setCaseMeta({ title: `Uploaded CSV: ${csv.name} (${csv.rows.length} transactions, ${stats.flagged} flagged)` });
+      setLoadStats(engine.loadTransactionRows(csv.rows));
+      setCaseMeta({ title: `Your CSV: ${csv.name} (${csv.rows.length} transactions)` });
       const holders = new Map<string, string>();
       for (const r of csv.rows) {
         holders.set(r.from_id, r.holder_from || r.from_id);
@@ -116,90 +210,47 @@ export function App() {
       }
       setCandidates(computeNameCandidates(Array.from(holders, ([id, name]) => ({ id, name }))));
     } else {
-      const resp = await fetch(`data/${kind === 'mule' ? 'mule_case.json' : 'icij_case.json'}`);
-      const bundle = await resp.json();
+      const d = DATASETS.find((x) => x.key === key)!;
+      const bundle = await (await fetch(`data/${d.file}`)).json();
       setCaseMeta(bundle.meta);
-      setLoadStats(kind === 'mule' ? engine.loadMuleBundle(bundle) : engine.loadIcijBundle(bundle));
-      // Synthetic KYC names collide by chance, so identical twins are only candidates in real ICIJ data.
-      setCandidates(
-        kind === 'mule'
-          ? computeNameCandidates((bundle.accounts as any[]).map((a) => ({ id: a.id, name: a.holder_name })), false)
-          : computeNameCandidates(
-              (bundle.nodes as any[])
-                .filter((n) => n.label === 'Officer' || n.label === 'Entity')
-                .map((n) => ({ id: n.id, name: n.name })),
-            ),
-      );
+      if (key === 'icij') {
+        setLoadStats(engine.loadIcijBundle(bundle));
+        setCandidates(
+          computeNameCandidates(
+            (bundle.nodes as any[]).filter((n) => n.label === 'Officer' || n.label === 'Entity').map((n) => ({ id: n.id, name: n.name })),
+          ),
+        );
+      } else {
+        setLoadStats(engine.loadMuleBundle(bundle));
+        // Simulated holder names collide by chance, so identical twins are never merge candidates here.
+        setCandidates(computeNameCandidates((bundle.accounts as any[]).map((a) => ({ id: a.id, name: a.holder_name })), false));
+        if (key === 'ibm') setEvasionMatrix(engine.evaluateEvasion(false));
+      }
     }
-
-    // Scores must exist before the lens pre-count reads a.risk_score.
-    setRiskRows(kind === 'mule' ? engine.computeAutoRiskScores().rows : []);
-    setBenchmark(kind === 'mule' ? engine.benchmark() : null);
-    setKeystones(kind === 'mule' ? engine.keystones().rows : []);
-    setEvasionMatrix(kind === 'mule' && !csv ? engine.evaluateEvasion(false) : []);
-
-    // Pre-count all lenses
-    const lenses = kind === 'mule' ? MULE_LENSES : ICIJ_LENSES;
-    const counts: Record<string, number> = {};
-    for (const l of lenses) {
-      const r = engine.run(l.title, l.cypher);
-      counts[l.id] = r.rows.length;
-    }
-    setLensCounts(counts);
-
-    const firstLens = lenses[0].id;
-    setActiveLens(firstLens);
-    runLens(kind, firstLens, null);
     setLoadingMsg('');
   }
 
   useEffect(() => {
-    bootCase(caseKind);
-  }, [caseKind]);
+    if (dataset === 'custom' && !csvSource) return;
+    setLoadError(null);
+    bootDataset(dataset, dataset === 'custom' ? csvSource! : undefined).catch((err) => {
+      setLoadingMsg('');
+      setLoadError(`Load failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  }, [dataset, csvSource]);
 
-  function runLens(kind: CaseKind, lensId: string, freezeTarget: string | null) {
+  /** Render a view; returns how many nodes are now on the board. */
+  function showView(view: View, freezeTarget: string | null = frozenId): number {
+    viewRef.current = view;
     const engine = engineRef.current;
-    if (!engine) return;
-    const lenses = kind === 'mule' ? MULE_LENSES : ICIJ_LENSES;
-    const lens = lenses.find((l) => l.id === lensId) || lenses[0];
-    const run = engine.run(lens.title, lens.cypher);
-    setLastRun(run);
-    setCustomCypher(run.cypher);
-
-    // Collect highlighted node IDs from the Cypher result
-    const focusIds = new Set<string>();
-    for (const row of run.rows) {
-      for (const [k, v] of Object.entries(row)) {
-        if (typeof v === 'string' && (k.includes('id') || k.includes('victim') || k.includes('mule') || k.includes('collector') || k.includes('acc') || k.match(/^n\d$/))) {
-          focusIds.add(v);
-        } else if (Array.isArray(v)) {
-          v.forEach((item) => {
-            if (typeof item === 'string') focusIds.add(item);
-          });
-        }
-      }
-    }
-
-    buildSubgraph(kind, focusIds, freezeTarget);
-  }
-
-  function buildSubgraph(kind: CaseKind, focusIds: Set<string>, freezeTarget: string | null) {
-    const engine = engineRef.current;
-    if (!engine) return;
-    focusRef.current = focusIds;
-    const ids = Array.from(focusIds).slice(0, 45);
-
-    const nodeMap = new Map<string, GraphNode>();
-    const edgeList: GraphEdge[] = [];
-    const seenEdge = new Set<string>();
-
-    if (ids.length === 0) {
+    if (!engine || view.focus.length === 0) {
       setGraphNodes([]);
       setGraphEdges([]);
-      return;
+      return 0;
     }
-
-    // Fetch 1-hop neighborhood of focus nodes directly from RelateDB WASM
+    const flagged = new Set(view.flagged);
+    const pathPairs = new Set(view.path.slice(1).flatMap((id, i) => [`${view.path[i]}|${id}`, `${id}|${view.path[i]}`]));
+    // ponytail: hard caps keep Cytoscape responsive; a huge hub's neighborhood is truncated past 600 links.
     const res = engine.run(
       'Subgraph Projection',
       `UNWIND $ids AS nid
@@ -210,117 +261,187 @@ export function App() {
               coalesce(b.is_laundering_gt, false) AS b_gt,
               type(r) AS r_type, r.amount AS amt, r.ts AS ts, r.ts_str AS ts_str,
               startNode(r).id AS s_id, endNode(r).id AS e_id
-       LIMIT 160`,
-      { ids },
+       LIMIT 600`,
+      { ids: view.focus.slice(0, 120) },
     );
 
+    const nodeMap = new Map<string, GraphNode>();
+    const edgeList: GraphEdge[] = [];
+    const seenEdge = new Set<string>();
+    const addNode = (id: string, type: string, label: string, gt: boolean) => {
+      if (nodeMap.has(id)) return;
+      nodeMap.set(id, {
+        id,
+        label: label.slice(0, 22),
+        fullLabel: label,
+        type,
+        flagged: flagged.has(id) && type !== 'Device' && type !== 'IPSubnet',
+        frozen: freezeTarget === id,
+        groundTruth: gt,
+      });
+    };
+
     for (const row of res.rows) {
-      const aId = String(row.a_id);
-      const bId = String(row.b_id);
-      const aType = String(row.a_type || 'Node');
-      const bType = String(row.b_type || 'Node');
+      addNode(String(row.a_id), String(row.a_type || 'Node'), String(row.a_label), Boolean(row.a_gt));
+      addNode(String(row.b_id), String(row.b_type || 'Node'), String(row.b_label), Boolean(row.b_gt));
       const rType = String(row.r_type || 'LINK');
-
-      if (!nodeMap.has(aId)) {
-        nodeMap.set(aId, {
-          id: aId,
-          label: String(row.a_label).slice(0, 22),
-          fullLabel: String(row.a_label),
-          type: aType,
-          flagged: focusIds.has(aId) && aType !== 'Device' && aType !== 'IPSubnet',
-          frozen: freezeTarget === aId,
-          groundTruth: Boolean(row.a_gt),
-        });
-      }
-      if (!nodeMap.has(bId)) {
-        nodeMap.set(bId, {
-          id: bId,
-          label: String(row.b_label).slice(0, 22),
-          fullLabel: String(row.b_label),
-          type: bType,
-          flagged: focusIds.has(bId) && bType !== 'Device' && bType !== 'IPSubnet',
-          frozen: freezeTarget === bId,
-          groundTruth: Boolean(row.b_gt),
-        });
-      }
-
       const sId = String(row.s_id);
       const eId = String(row.e_id);
-      const eKey = `${sId}|${rType}|${eId}|${row.amt ?? ''}`;
-      if (!seenEdge.has(eKey)) {
-        seenEdge.add(eKey);
-        const isRed = rType === 'USED_DEVICE' || rType === 'LOGGED_IN_FROM' || rType === 'SAME_AS';
-        edgeList.push({
-          id: eKey,
-          source: sId,
-          target: eId,
-          type: rType,
-          label:
-            rType === 'SENT' && row.amt
-              ? `$${Number(row.amt).toLocaleString()}`
-              : rType,
-          isRedString: isRed,
-          highlighted: focusIds.has(sId) && focusIds.has(eId),
-          severed: freezeTarget !== null && (sId === freezeTarget || eId === freezeTarget),
-          ts: row.ts == null ? undefined : Number(row.ts),
-          tsStr: row.ts_str == null ? undefined : String(row.ts_str),
-          amount: row.amt == null ? undefined : Number(row.amt),
-        });
-      }
+      const eKey = `${sId}|${rType}|${eId}|${row.amt ?? ''}|${row.ts ?? ''}`;
+      if (seenEdge.has(eKey)) continue;
+      seenEdge.add(eKey);
+      edgeList.push({
+        id: eKey,
+        source: sId,
+        target: eId,
+        type: rType,
+        label: rType === 'SENT' && row.amt ? `$${Number(row.amt).toLocaleString()}` : rType,
+        isRedString: rType === 'USED_DEVICE' || rType === 'LOGGED_IN_FROM' || rType === 'SAME_AS',
+        highlighted: view.path.length > 0 ? pathPairs.has(`${sId}|${eId}`) : flagged.has(sId) && flagged.has(eId),
+        severed: freezeTarget !== null && (sId === freezeTarget || eId === freezeTarget),
+        ts: row.ts == null ? undefined : Number(row.ts),
+        tsStr: row.ts_str == null ? undefined : String(row.ts_str),
+        amount: row.amt == null ? undefined : Number(row.amt),
+      });
     }
-
     setGraphNodes(Array.from(nodeMap.values()));
     setGraphEdges(edgeList);
+    return nodeMap.size;
   }
 
   function handleSelectNode(node: GraphNode) {
     setSelectedNode(node);
     setFeedbackNote(null);
     const engine = engineRef.current;
-    if (!engine) return;
-
-    if (caseKind === 'mule' && node.type === 'Account') {
-      const { run, blast } = engine.freezeBlast(node.id);
-      setLastRun(run);
-      setCustomCypher(run.cypher);
-      setFreezeMetrics(blast);
-    } else {
+    if (!engine || node.type === 'Judgment') {
       setFreezeMetrics(null);
+      return;
     }
+    const { run, blast } = engine.freezeBlast(node.id);
+    record(run);
+    setFreezeMetrics(blast);
+  }
+
+  /** Put one node at the center of a fresh canvas and open its dossier. */
+  function focusNode(hit: { id: string; label: string; type: string; groundTruth: boolean }) {
+    showView({ focus: [hit.id], flagged: [hit.id], path: [] });
+    handleSelectNode({ id: hit.id, label: hit.label.slice(0, 22), fullLabel: hit.label, type: hit.type, flagged: true, groundTruth: hit.groundTruth });
+  }
+
+  function handleSearch(q: string) {
+    setQuery(q);
+    const engine = engineRef.current;
+    if (!engine || !q.trim()) {
+      setHits([]);
+      return;
+    }
+    setHits(engine.searchNodes(q));
+    if (engine.lastRun) setLastRun(engine.lastRun);
+  }
+
+  function handleTracePath() {
+    const engine = engineRef.current;
+    const from = pathFrom.trim();
+    const to = pathTo.trim();
+    if (!engine || !from || !to) return;
+    if (from === to) {
+      setPathMsg('From and To are the same node.');
+      return;
+    }
+    const { run, ids } = engine.shortestPath(from, to);
+    record(run);
+    if (run.error) {
+      setPathMsg(`Query error: ${run.error}`);
+      return;
+    }
+    if (ids.length === 0) {
+      setPathMsg(`No connection within 6 hops between ${from} and ${to}.`);
+      return;
+    }
+    setPathMsg(`Connected in ${ids.length - 1} hop${ids.length === 2 ? '' : 's'}: ${ids.join(' → ')}`);
+    showView({ focus: ids, flagged: ids, path: ids });
+    setSelectedNode(null);
+    setFreezeMetrics(null);
+  }
+
+  function runFinder() {
+    const engine = engineRef.current;
+    if (!engine) return;
+    let rows: PatternRow[];
+    if (finderMode === 'risk') {
+      const res = engine.computeAutoRiskScores();
+      setRiskRows(res.rows);
+      record(res.run);
+      rows = res.rows
+        .filter((r) => r.score > 0 && r.score >= params.minScore)
+        .slice(0, 25)
+        .map((r) => ({ id: r.id, label: r.holder, type: 'Account', metric: String(r.score), detail: r.reasons.join(' · '), groundTruth: r.groundTruth }));
+    } else {
+      const res = engine.findPattern(finderMode, params);
+      record(res.run);
+      rows = res.rows;
+    }
+    setPatternRows(rows);
+    if (rows.length === 0) return; // keep the current board instead of blanking it
+    const top = rows.slice(0, 10).map((r) => r.id);
+    showView({ focus: top, flagged: top, path: [] });
+    setSelectedNode(null);
+    setFreezeMetrics(null);
+  }
+
+  // Thresholds re-query live once the investigator has asked for a pattern on this dataset.
+  useEffect(() => {
+    if (!finderArmed || loadingMsg) return;
+    const t = setTimeout(runFinder, 120);
+    return () => clearTimeout(t);
+  }, [finderArmed, finderMode, params, loadingMsg]);
+
+  function handleExpand() {
+    const engine = engineRef.current;
+    if (!engine || !selectedNode) return;
+    const v = viewRef.current;
+    const added = [selectedNode.id, ...engine.neighborIds(selectedNode.id)];
+    if (engine.lastRun) record(engine.lastRun);
+    const gained = showView({ ...v, focus: Array.from(new Set([...v.focus, ...added])) }) - graphNodes.length;
+    setFeedbackNote(gained > 0 ? `+${gained} node${gained === 1 ? '' : 's'} on the board. Click one to keep walking.` : 'No new nodes. Every link of this node is already on the board.');
   }
 
   function handleToggleFreeze() {
     if (!selectedNode) return;
     const next = frozenId === selectedNode.id ? null : selectedNode.id;
     setFrozenId(next);
-    buildSubgraph(caseKind, focusRef.current, next);
+    showView(viewRef.current, next);
   }
 
-  function inspectAccount(id: string, holder: string, groundTruth: boolean) {
-    buildSubgraph(caseKind, new Set([id]), frozenId);
-    handleSelectNode({ id, label: holder.slice(0, 22), fullLabel: holder, type: 'Account', flagged: true, groundTruth });
-  }
-
-  /** Stamp or clear analyst feedback, re-score, and report how many other accounts gained risk. */
-  function handleFeedback(accountId: string, status: FeedbackStatus | null) {
+  /** Stamp or clear analyst feedback; if risk scores exist, re-score and report propagation. */
+  function handleFeedback(id: string, status: FeedbackStatus | null) {
     const engine = engineRef.current;
     if (!engine) return;
-    const before = new Map(riskRows.map((r) => [r.id, r.score]));
-    const run = engine.setAccountFeedback(accountId, status);
-    const { rows } = engine.computeAutoRiskScores();
-    setRiskRows(rows);
-    setKeystones(engine.keystones().rows);
-    setLensCounts((c) => ({ ...c, [AUTO_RISK_LENS_ID]: rows.filter((r) => r.score > 0).slice(0, 10).length }));
-    setLastRun(run);
-    setCustomCypher(run.cypher);
-
-    const raised = rows.filter((r) => r.id !== accountId && r.score > (before.get(r.id) ?? 0));
+    const run = engine.setAccountFeedback(id, status);
+    record(run);
+    setFeedback((f) => {
+      const next = { ...f };
+      if (status) next[id] = status;
+      else delete next[id];
+      return next;
+    });
+    let raisedNote = '';
+    if (riskRows.length > 0) {
+      const before = new Map(riskRows.map((r) => [r.id, r.score]));
+      const { rows } = engine.computeAutoRiskScores();
+      setRiskRows(rows);
+      const raised = rows.filter((r) => r.id !== id && r.score > (before.get(r.id) ?? 0));
+      if (status === 'CONFIRMED_MULE') {
+        raisedNote = ` ${raised.length} neighbor${raised.length === 1 ? '' : 's'} got a higher risk score${raised.length ? `: ${raised.slice(0, 4).map((r) => r.id).join(', ')}${raised.length > 4 ? '…' : ''}` : '.'}`;
+      }
+      if (finderMode === 'risk' && finderArmed) runFinder();
+    }
     setFeedbackNote(
       status === 'CONFIRMED_MULE'
-        ? `Confirmed mule. Score is now 100 (HIGH). ${raised.length} neighbor account${raised.length === 1 ? '' : 's'} got a higher risk score${raised.length ? `: ${raised.slice(0, 4).map((r) => r.id).join(', ')}${raised.length > 4 ? '…' : ''}` : '.'}`
+        ? `Confirmed suspicious. A (:Judgment) audit node is written.${raisedNote}`
         : status === 'WHITELISTED_BENIGN'
-          ? 'Whitelisted. Score is now 0 (BENIGN). The account is removed from alerts and keystones.'
-          : 'Feedback cleared. The account has its automatic score again.',
+          ? 'Whitelisted as benign. Auto Risk now scores this node 0.'
+          : 'Feedback cleared.',
     );
   }
 
@@ -331,33 +452,22 @@ export function App() {
     if (!cand.merged) {
       const res = engine.merge(cand);
       unlock = res.unlock;
-      setLastRun(res.run);
-      setCustomCypher(res.run.cypher);
+      record(res.run);
     } else {
-      const r = engine.unmerge(cand);
+      record(engine.unmerge(cand));
       unlock = undefined;
-      setLastRun(r);
-      setCustomCypher(r.cypher);
     }
-
-    setCandidates((prev) =>
-      prev.map((c) => (c.id === cand.id ? { ...c, merged: !c.merged, unlock } : c)),
-    );
-
-    // Focus graph on the merged pair so user immediately watches islands snap together!
-    buildSubgraph(caseKind, new Set([cand.aId, cand.bId]), frozenId);
+    setCandidates((prev) => prev.map((c) => (c.id === cand.id ? { ...c, merged: !c.merged, unlock } : c)));
+    showView({ focus: [cand.aId, cand.bId], flagged: [cand.aId, cand.bId], path: [] });
   }
 
   function applyEvasionMutation(key: keyof EvasionState) {
     const engine = engineRef.current;
-    if (!engine || caseKind !== 'mule') return;
-
-    const next = { ...evasion, [key]: true };
-    setEvasion(next);
-
-    if (key === 'smurfed') {
+    if (!engine || dataset !== 'ibm') return;
+    setEvasion({ ...evasion, [key]: true });
+    const MUTATIONS: Record<keyof EvasionState, [string, string]> = {
       // Split $9,400 transfer into 4 sub-threshold $2,350 smurf transfers
-      const r = engine.run(
+      smurfed: [
         'Evasion Mutation: Split Into Smurfs',
         `MATCH (h:Account {id: 'MULE-HUB1'})-[t:SENT {tx_id: 'TX-RING-005'}]->(m:Account {id: 'MULE-L2A'})
          DELETE t
@@ -365,12 +475,9 @@ export function App() {
          UNWIND [1, 2, 3, 4] AS i
          CREATE (h)-[:SENT {tx_id: 'SMURF-' + toString(i), amount: 2350.0, currency: 'USD', payment_format: 'IMPS', ts: 1662020100 + i * 60, ts_str: '2022/09/01 08:16', is_laundering: true}]->(m)
          RETURN count(*) AS smurf_txs_created`,
-      );
-      setLastRun(r);
-      setCustomCypher(r.cypher);
-    } else if (key === 'extraHop') {
+      ],
       // Insert a fresh intermediate mule account between MULE-L2A and MULE-L3
-      const r = engine.run(
+      extraHop: [
         'Evasion Mutation: Add Extra Mule Hop',
         `MATCH (a:Account {id: 'MULE-L2A'})-[t:SENT]->(b:Account {id: 'MULE-L3'})
          DELETE t
@@ -378,41 +485,29 @@ export function App() {
          CREATE (a)-[:SENT {tx_id: 'GHOST-1', amount: 9120.0, currency: 'USD', payment_format: 'UPI', ts: 1662020580, ts_str: '2022/09/01 08:23', is_laundering: true}]->(m)
          CREATE (m)-[:SENT {tx_id: 'GHOST-2', amount: 8950.0, currency: 'USD', payment_format: 'IMPS', ts: 1662020820, ts_str: '2022/09/01 08:27', is_laundering: true}]->(b)
          RETURN m.id AS inserted_mule`,
-      );
-      setLastRun(r);
-      setCustomCypher(r.cypher);
-    } else if (key === 'delayed') {
+      ],
       // Mules sit on the hub deposit for 45 min (2700s): shift every downstream ring hop
-      const r = engine.run(
+      delayed: [
         'Evasion Mutation: Add 45-Min Delay',
         `MATCH (a:Account)-[t:SENT]->(:Account)
          WHERE a.id STARTS WITH 'MULE-' AND t.ts >= 1662020500
          SET t.ts = t.ts + 2700
          RETURN count(t) AS delayed_hops`,
-      );
-      setLastRun(r);
-      setCustomCypher(r.cypher);
-    } else if (key === 'burnerDevice') {
+      ],
       // Detach MULE-L2B from DEV-HERDER-01 onto a fresh burner device
-      const r = engine.run(
+      burnerDevice: [
         'Evasion Mutation: Swap to Burner Device',
         `MATCH (a:Account {id: 'MULE-L2B'})-[r:USED_DEVICE]->(:Device {id: 'DEV-HERDER-01'})
          DELETE r
          CREATE (d:Device {id: 'DEV-BURNER-99', os: 'Android 14', model: 'Burner X', synthetic: true})
          CREATE (a)-[:USED_DEVICE {synthetic: true}]->(d)
          RETURN d.id AS burner_device`,
-      );
-      setLastRun(r);
-      setCustomCypher(r.cypher);
-    }
-
+      ],
+    };
+    const [label, cypher] = MUTATIONS[key];
+    record(engine.run(label, cypher));
     setEvasionMatrix(engine.evaluateEvasion(tightened));
-
-    buildSubgraph(
-      'mule',
-      new Set(['MULE-V01', 'MULE-V02', 'MULE-HUB1', 'MULE-L2A', 'MULE-L2B', 'MULE-GHOST', 'MULE-L3', 'MULE-CASH']),
-      frozenId,
-    );
+    showView({ focus: RING_IDS, flagged: RING_IDS, path: [] });
   }
 
   function handleTighten() {
@@ -422,54 +517,53 @@ export function App() {
     setEvasionMatrix(engine.evaluateEvasion(true));
   }
 
-  async function importCsvText(name: string, text: string) {
-    const { rows, errors } = parseTransactionCsv(text);
-    if (errors.length > 0 || rows.length === 0) {
-      setImportError(errors.length > 0 ? errors.join(' ') : 'No transaction rows found.');
-      return;
-    }
-    setImportError(null);
-    try {
-      await bootCase('mule', { name, rows });
-    } catch (err) {
-      setImportError(`RelateDB load failed: ${err instanceof Error ? err.message : String(err)}`);
-      setLoadingMsg('');
-    }
+  function openCsv(name: string, text: string) {
+    const csv = readCsv(text);
+    setCsvModal({
+      name,
+      csv,
+      mapping: guessMapping(csv.header),
+      error: csv.header.length < 2 ? 'This file needs a header row with at least 2 columns.' : null,
+    });
   }
 
   async function handleCsvFile(file: File | undefined) {
-    if (!file) return;
-    await importCsvText(file.name, await file.text());
+    if (file) openCsv(file.name, await file.text());
   }
 
-  function handleDownloadSample() {
-    const url = URL.createObjectURL(new Blob([generateSampleCsv()], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'redstring-sample-transactions.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+  function handleLoadCsv() {
+    if (!csvModal?.csv) return;
+    const { rows, skipped, errors } = mapTransactionCsv(csvModal.csv, csvModal.mapping);
+    if (rows.length === 0) {
+      setCsvModal({ ...csvModal, error: errors.join(' ') });
+      return;
+    }
+    setCsvSource({ name: csvModal.name, rows, skipped });
+    setDataset('custom');
+    setSideTab('explore');
+    setCsvModal(null);
   }
 
   function handleRunCustomCypher() {
     const engine = engineRef.current;
     if (!engine || !customCypher.trim()) return;
-    const r = engine.run('Custom Cypher Query', customCypher);
-    setLastRun(r);
+    setLastRun(engine.run('Custom Cypher Query', customCypher));
   }
 
   function handleExportSar() {
     const md = [
       `# RedString Investigation SAR Dossier`,
       ``,
-      `- **Case:** ${caseMeta?.title || caseKind}`,
+      `- **Case:** ${caseMeta?.title || dataset}`,
       `- **Exported At:** ${new Date().toISOString()}`,
       `- **Engine:** RelateDB WASM v1.6.0 (100% client-side, zero cloud PII upload)`,
-      `- **Active Lens:** ${activeLens}`,
+      `- **Last Action:** ${lastRun?.label ?? 'None'}`,
+      `- **Selected Node:** ${selectedNode ? `${selectedNode.fullLabel ?? selectedNode.label} (${selectedNode.id})` : 'None'}`,
       `- **Frozen Node Simulation:** ${frozenId || 'None'}`,
       freezeMetrics
-        ? `- **Freeze Blast Radius:** ${freezeMetrics.downstreamAccounts} downstream accounts (1-3 hops), ${freezeMetrics.directTransfersCut} direct transfers cut, $${freezeMetrics.volumeHalted.toLocaleString()} volume halted`
+        ? `- **Freeze Blast Radius:** ${freezeMetrics.downstreamAccounts} downstream nodes (1-3 hops), ${freezeMetrics.directTransfersCut} direct links cut${hasFlow ? `, $${freezeMetrics.volumeHalted.toLocaleString()} volume halted` : ''}`
         : '',
+      `- **Analyst Feedback:** ${Object.entries(feedback).map(([id, s]) => `${id}=${s}`).join(', ') || 'None'}`,
       `- **Entity-Resolution Merges Applied:** ${candidates.filter((c) => c.merged).length}`,
       ``,
       `## Last Verified Cypher Query`,
@@ -479,25 +573,18 @@ export function App() {
       `- **Execution Time:** ${lastRun?.elapsedMs ?? 0} ms | **Rows:** ${lastRun?.rows.length ?? 0}`,
       ``,
       `## Escalation Checklist`,
-      `- [ ] Attach single-file RelateDB store (\`data/cases/${caseKind === 'mule' ? 'mule_daily_case.rl' : 'icij_offshore_case.rl'}\`)`,
+      meta ? `- [ ] Attach single-file RelateDB store (\`data/cases/${meta.rl}\`)` : `- [ ] Attach the source CSV (\`${csvSource?.name}\`)`,
       `- [ ] Escalate confirmed mule ring to MHA (I4C / CFCFRMS), RBI, or Cyber Police`,
     ]
       .filter(Boolean)
       .join('\n');
-
-    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `redstring-sar-${caseKind}.md`;
-    a.click();
-    URL.revokeObjectURL(url);
+    download(`redstring-sar-${dataset}.md`, md, 'text/markdown;charset=utf-8');
   }
 
   function handleSealCard() {
     const svg = buildEvidenceCardSvg({
-      caseTitle: caseMeta?.title || caseKind,
-      activeLens: lenses.find((l) => l.id === activeLens)?.title || activeLens,
+      caseTitle: caseMeta?.title || dataset,
+      activeLens: lastRun?.label || 'Explore',
       nodeCount: graphNodes.length,
       edgeCount: graphEdges.length,
       cypher: lastRun?.cypher || '',
@@ -506,20 +593,13 @@ export function App() {
       freeze: freezeMetrics,
       mergesApplied: candidates.filter((c) => c.merged).length,
     });
-    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `redstring-evidence-card-${caseKind}.svg`;
-    a.click();
-    URL.revokeObjectURL(url);
+    download(`redstring-evidence-card-${dataset}.svg`, svg, 'image/svg+xml;charset=utf-8');
   }
 
-  const lenses = useMemo(() => (caseKind === 'mule' ? MULE_LENSES : ICIJ_LENSES), [caseKind]);
-  const riskAlerts = riskRows.filter((r) => r.score > 0).slice(0, 10);
-  const whitelisted = riskRows.filter((r) => r.feedback === 'WHITELISTED_BENIGN');
-  const selectedRisk =
-    caseKind === 'mule' && selectedNode?.type === 'Account' ? riskRows.find((r) => r.id === selectedNode.id) : undefined;
-  const highHits = riskRows.filter((r) => r.tier === 'HIGH');
+  const selectedRisk = selectedNode ? riskRows.find((r) => r.id === selectedNode.id) : undefined;
+  const selectedFeedback = selectedNode ? feedback[selectedNode.id] : undefined;
+  const canAct = selectedNode !== null && selectedNode.type !== 'Judgment';
+  const gtCount = patternRows?.filter((r) => r.groundTruth).length ?? 0;
 
   return (
     <div className="app-shell">
@@ -529,19 +609,31 @@ export function App() {
           <span className="brand-sub">RELATE 1.6</span>
         </div>
 
-        <nav className="case-switcher" aria-label="Case">
-          <button className={`case-tab ${caseKind === 'mule' ? 'active' : ''}`} onClick={() => setCaseKind('mule')}>
-            <span className="case-num">01</span> Fintech Mules
-          </button>
-          <button className={`case-tab ${caseKind === 'icij' ? 'active' : ''}`} onClick={() => setCaseKind('icij')}>
-            <span className="case-num">02</span> ICIJ Offshore
-          </button>
-        </nav>
+        <label className="dataset-picker">
+          <span className="dataset-kicker">Dataset</span>
+          <select
+            className="dataset-select"
+            value={dataset}
+            disabled={Boolean(loadingMsg)}
+            onChange={(e) => {
+              if (e.target.value === LOAD_CSV) setCsvModal({ name: '', csv: null, mapping: { source: -1, target: -1, amount: -1, ts: -1 }, error: null });
+              else setDataset(e.target.value as DatasetKey);
+            }}
+          >
+            {DATASETS.map((d) => (
+              <option key={d.key} value={d.key}>
+                {d.label}
+              </option>
+            ))}
+            {csvSource && <option value="custom">{datasetLabel('custom', csvSource.name)}</option>}
+            <option value={LOAD_CSV}>Load Your Own CSV…</option>
+          </select>
+        </label>
 
         <div className="topbar-actions">
           <span className="load-stat">
-            <span className={`status-dot ${loadStats ? 'dot-forest' : 'dot-muted'}`} />
-            {loadStats ? `${loadStats.nodes} nodes · ${loadStats.edges} edges · ${loadStats.loadMs} ms` : 'Booting'}
+            <span className={`status-dot ${loadStats && !loadingMsg ? 'dot-forest' : 'dot-muted'}`} />
+            {loadStats && !loadingMsg ? `${loadStats.nodes} nodes · ${loadStats.edges} edges · ${loadStats.loadMs} ms` : 'Loading'}
           </span>
           <a className="top-link" href="./how-it-works.html" target="_blank" rel="noopener">
             How It Works
@@ -564,10 +656,10 @@ export function App() {
           <nav className="sidebar-tabs" aria-label="Tools">
             {(
               [
-                ['lenses', 'Lenses'],
+                ['explore', 'Explore'],
+                ['merger', 'Merger'],
                 ['evasion', 'Evasion'],
-                ['merge', 'Merger'],
-                ['watchdog', 'Cron'],
+                ['pipeline', 'Pipeline'],
               ] as const
             ).map(([id, label]) => (
               <button key={id} className={`sidebar-tab ${sideTab === id ? 'active' : ''}`} onClick={() => setSideTab(id)}>
@@ -577,220 +669,208 @@ export function App() {
           </nav>
 
           <div className="sidebar-body">
-            {sideTab === 'lenses' && (
+            {sideTab === 'explore' && (
               <>
                 <section className="section">
-                  <div className="section-label">Provenance</div>
-                  <p className="prose">
-                    {csvName ? (
-                      <>
-                        <strong>Your local CSV</strong> <span className="mono">{csvName}</span> loaded into RelateDB WASM in{' '}
-                        <span className="mono">{loadStats?.loadMs} ms</span>. Zero network bytes. Nothing left this tab.
-                      </>
-                    ) : caseKind === 'mule' ? (
-                      <>
-                        4.15M-row IBM AMLworld HI-Small Parquet, sliced by DuckDB in{' '}
-                        <span className="mono">{caseMeta?.duckdb_scan_ms} ms</span>. Device, IP, and fuzzy-KYC links are{' '}
-                        <strong>explicitly synthetic</strong> for red-string testing.
-                      </>
-                    ) : (
-                      <>
-                        <strong>Real public data</strong> from the official ICIJ Offshore Leaks Database (Dec 2026 release, Panama
-                        and Pandora Papers).
-                      </>
-                    )}
-                  </p>
-                </section>
-
-                {caseKind === 'mule' && (
-                  <section className="section">
-                    <div className="section-label">
-                      Auto Risk Scorer <span className="aside">0-100 · unlabeled</span>
+                  <div className="section-label">
+                    01 Search <span className="aside">name or ID</span>
+                  </div>
+                  <input
+                    className="field-input"
+                    type="search"
+                    placeholder="Search name or ID…"
+                    value={query}
+                    onChange={(e) => handleSearch(e.target.value)}
+                    aria-label="Search nodes"
+                  />
+                  {query.trim() && hits.length === 0 && <p className="note">No node matches “{query.trim()}”.</p>}
+                  {hits.length > 0 && (
+                    <div className="list">
+                      {hits.map((h) => (
+                        <button
+                          key={h.id}
+                          className={`list-row ${selectedNode?.id === h.id ? 'active' : ''}`}
+                          onClick={() => {
+                            focusNode(h);
+                            handleSearch('');
+                          }}
+                        >
+                          <span className="row-main">
+                            <span className="row-title">{h.label}</span>
+                            <span className="row-sub">
+                              {h.type} · {h.id}
+                            </span>
+                          </span>
+                        </button>
+                      ))}
                     </div>
-                    <p className="note">Uses 0 ground-truth labels. Select an account to open its dossier.</p>
-                    {riskAlerts.length === 0 && whitelisted.length === 0 ? (
-                      <p className="note">No account shows mule behavior.</p>
-                    ) : (
-                      <div className="list">
-                        {[...riskAlerts, ...whitelisted].map((r) => (
-                          <button
-                            key={r.id}
-                            className={`list-row ${selectedNode?.id === r.id ? 'active' : ''}`}
-                            onClick={() => inspectAccount(r.id, r.holder, r.groundTruth)}
-                          >
-                            <span className="row-main">
-                              <span className="row-title">{r.holder}</span>
-                              <span className="row-sub">{r.id}</span>
-                              {r.reasons.length > 0 && <span className="row-reasons">{r.reasons.join(' · ')}</span>}
-                            </span>
-                            <span className="score-col">
-                              <span className={`score ${TIER_TEXT[r.tier]}`}>{r.score}</span>
-                              <span className="tier">
-                                <span className={`status-dot ${TIER_DOT[r.tier]}`} />
-                                {r.tier}
-                              </span>
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    {benchmark && benchmark.totalGt > 0 && highHits.length > 0 && (
-                      <p className="note">
-                        Check against IBM labels (not used for scoring):{' '}
-                        <span className="mono">
-                          {highHits.filter((r) => r.groundTruth).length} of {highHits.length}
-                        </span>{' '}
-                        HIGH accounts are real launderers.
-                      </p>
-                    )}
-                  </section>
-                )}
+                  )}
+                </section>
 
                 <section className="section">
                   <div className="section-label">
-                    Detective Lenses <span className="aside">Cypher 25 · live</span>
+                    02 Find Connection <span className="aside">shortest path ≤ 6 hops</span>
                   </div>
-                  <div className="list">
-                    {lenses.map((l) => (
+                  <div className="path-grid">
+                    {(
+                      [
+                        ['From ID', pathFrom, setPathFrom],
+                        ['To ID', pathTo, setPathTo],
+                      ] as const
+                    ).map(([label, value, set]) => (
+                      <div key={label} className="field">
+                        <div className="field-head">
+                          <span>{label}</span>
+                          <button className="text-btn small" disabled={!canAct} onClick={() => selectedNode && set(selectedNode.id)}>
+                            Use selected
+                          </button>
+                        </div>
+                        <input
+                          className="field-input mono"
+                          value={value}
+                          placeholder={label}
+                          onChange={(e) => set(e.target.value)}
+                          onKeyDown={(e) => e.key === 'Enter' && handleTracePath()}
+                          aria-label={label}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <button className="btn btn-primary" disabled={!pathFrom.trim() || !pathTo.trim()} onClick={handleTracePath}>
+                    Trace Path
+                  </button>
+                  {pathMsg && <div className="callout mono-callout">{pathMsg}</div>}
+                </section>
+
+                <section className="section">
+                  <div className="section-label">
+                    03 Pattern Finder <span className="aside">your thresholds</span>
+                  </div>
+                  <div className="segmented" role="tablist" aria-label="Pattern">
+                    {MODES.map(([id, label]) => (
                       <button
-                        key={l.id}
-                        className={`list-row lens-row ${activeLens === l.id ? 'active' : ''}`}
+                        key={id}
+                        role="tab"
+                        aria-selected={finderMode === id}
+                        className={finderMode === id ? 'active' : ''}
                         onClick={() => {
-                          setActiveLens(l.id);
-                          runLens(caseKind, l.id, frozenId);
+                          setFinderMode(id);
+                          setFinderArmed(true);
                         }}
                       >
-                        <span className="row-title">{l.title}</span>
-                        <span className="row-num">{lensCounts[l.id] ?? 0}</span>
-                        <span className="lens-desc">{l.desc}</span>
+                        {label}
                       </button>
                     ))}
                   </div>
-                </section>
-
-                {caseKind === 'mule' && benchmark && (
-                  <section className="section">
-                    <div className="section-label">
-                      Ground-Truth Benchmark <span className="aside">IBM HI-Small</span>
-                    </div>
-                    {benchmark.totalGt === 0 ? (
-                      <p className="note">
-                        This dataset has no <span className="mono">is_laundering_gt</span> labels, so precision and recall cannot be
-                        measured.
-                      </p>
-                    ) : (
-                      <>
-                        <table className="mini-table">
-                          <thead>
-                            <tr>
-                              <th>Detector</th>
-                              <th>Hits</th>
-                              <th>TP</th>
-                              <th>FP</th>
-                              <th>Prec</th>
-                              <th>Rec</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {benchmark.rows.map((r) => (
-                              <tr key={r.id}>
-                                <td>{r.title}</td>
-                                <td className="mono">{r.hits}</td>
-                                <td className="mono">{r.tp}</td>
-                                <td className="mono">{r.fp}</td>
-                                <td className="mono">{fmtPct(r.precision)}</td>
-                                <td className="mono">{fmtPct(r.recall)}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                        <p className="note">
-                          Account-level vs <span className="mono">a.is_laundering_gt</span>. Recall = TP / {benchmark.totalGt} labelled
-                          launderers in slice. Each detector targets one typology, so low recall per detector is expected.
-                        </p>
-                      </>
-                    )}
-                  </section>
-                )}
-
-                {caseKind === 'mule' && (
-                  <section className="section">
-                    <div className="section-label">Bring Your Own Transactions</div>
-                    <div
-                      className={`dropzone ${dragOver ? 'drag-over' : ''}`}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        setDragOver(true);
-                      }}
-                      onDragLeave={() => setDragOver(false)}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        setDragOver(false);
-                        void handleCsvFile(e.dataTransfer.files[0]);
-                      }}
-                    >
-                      <p className="prose">
-                        Drop a CSV with <span className="mono">from_id,to_id,amount,ts</span> (optional{' '}
-                        <span className="mono">holder_from,holder_to,currency,payment_format</span>). Parsed in-browser. All 4
-                        detectors run at once.
-                      </p>
-                      <div className="button-row">
-                        <button className="btn btn-primary" onClick={() => fileInputRef.current?.click()}>
-                          Upload CSV
-                        </button>
-                        <button className="btn" onClick={() => void importCsvText('sample-mule-ring.csv', generateSampleCsv())}>
-                          Load Sample
-                        </button>
-                        {csvName && (
-                          <button className="btn" onClick={() => void bootCase('mule')}>
-                            IBM Slice
-                          </button>
-                        )}
-                        <button className="text-btn" onClick={handleDownloadSample}>
-                          Download sample
-                        </button>
-                      </div>
+                  {SLIDERS[finderMode].map((s) => (
+                    <label key={s.key} className="slider">
+                      <span className="slider-head">
+                        <span>{s.label}</span>
+                        <span className="mono">
+                          {s.key === 'minPassPct' || s.key === 'minConnections' || s.key === 'minScore' ? '≥ ' : '≤ '}
+                          {params[s.key]}
+                          {s.unit}
+                        </span>
+                      </span>
                       <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept=".csv,text/csv"
-                        hidden
+                        type="range"
+                        min={s.min}
+                        max={s.max}
+                        step={s.step}
+                        value={params[s.key]}
                         onChange={(e) => {
-                          void handleCsvFile(e.target.files?.[0]);
-                          e.target.value = '';
+                          setParams({ ...params, [s.key]: Number(e.target.value) });
+                          setFinderArmed(true);
                         }}
                       />
-                      {importError && <div className="import-error">{importError}</div>}
-                    </div>
-                  </section>
-                )}
+                    </label>
+                  ))}
+                  <div className="button-row">
+                    <button
+                      className="btn btn-primary"
+                      disabled={Boolean(loadingMsg)}
+                      onClick={() => (finderArmed ? runFinder() : setFinderArmed(true))}
+                    >
+                      Find
+                    </button>
+                    {finderMode === 'risk' && <span className="note">0 labels used. Signals: pass-through, fast relay, fan-in/out, loops, shared infra.</span>}
+                  </div>
+
+                  {patternRows !== null && (
+                    <>
+                      <div className="result-head">
+                        <span>
+                          {patternRows.length === 25 ? 'Top 25' : patternRows.length} match{patternRows.length === 1 ? '' : 'es'}
+                        </span>
+                        {lastRun && <span>{lastRun.elapsedMs} ms</span>}
+                      </div>
+                      {patternRows.length === 0 ? (
+                        <p className="note">
+                          {finderMode === 'risk' && !hasFlow
+                            ? 'Auto Risk scores money flow between accounts. ICIJ holds ownership links, not transfers. Try Hubs.'
+                            : 'No node matches these thresholds. Loosen a slider.'}
+                        </p>
+                      ) : (
+                        <div className="list">
+                          {patternRows.map((r, i) => (
+                            <button
+                              key={r.id}
+                              className={`list-row ${selectedNode?.id === r.id ? 'active' : ''}`}
+                              onClick={() => focusNode(r)}
+                            >
+                              <span className="row-rank">{String(i + 1).padStart(2, '0')}</span>
+                              <span className="row-main">
+                                <span className="row-title">{r.label}</span>
+                                <span className="row-sub">{r.id}</span>
+                                {r.detail && <span className="row-reasons">{r.detail}</span>}
+                              </span>
+                              <span className="row-num">{r.metric}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {meta?.labelled && patternRows.length > 0 && (
+                        <p className="note">
+                          Check against dataset labels (never used to search):{' '}
+                          <span className="mono">
+                            {gtCount} of {patternRows.length}
+                          </span>{' '}
+                          are labelled illicit.
+                        </p>
+                      )}
+                    </>
+                  )}
+                </section>
+
+                <section className="section">
+                  <div className="section-label">Source</div>
+                  <p className="note">
+                    {dataset === 'custom'
+                      ? `${csvSource?.name}: parsed in this tab, 0 network bytes.${csvSource?.skipped ? ` ${csvSource.skipped} unusable rows skipped.` : ''}`
+                      : caseMeta?.synthetic_infra_note ?? caseMeta?.source ?? caseMeta?.title}
+                  </p>
+                </section>
               </>
             )}
 
             {sideTab === 'evasion' && (
               <section className="section">
                 <div className="section-label">Flat Bank Rules vs. Graph</div>
-                {caseKind === 'mule' && csvName ? (
-                  <>
-                    <p className="prose">The Evasion Lab mutates the planted IBM mule ring, which is not in your uploaded CSV.</p>
-                    <button className="btn btn-primary" onClick={() => void bootCase('mule')}>
-                      Reload IBM Slice
-                    </button>
-                  </>
-                ) : caseKind !== 'mule' ? (
+                {dataset !== 'ibm' ? (
                   <>
                     <p className="prose">
-                      Switch to <strong>01 Fintech Mules</strong> to stress-test launderer evasion tricks against flat bank rules.
+                      The Evasion Lab mutates the planted mule ring inside <strong>IBM AMLworld (Banks)</strong>. Switch to that
+                      dataset to stress-test evasion tricks against flat bank rules.
                     </p>
-                    <button className="btn btn-primary" onClick={() => setCaseKind('mule')}>
-                      Switch to Fintech Mules
+                    <button className="btn btn-primary" onClick={() => setDataset('ibm')}>
+                      Switch to IBM AMLworld
                     </button>
                   </>
                 ) : (
                   <>
                     <p className="prose">
                       Attack your own detection rules. Each click runs a real <strong>Cypher write</strong> in RelateDB WASM to mutate
-                      the flagged mule ring. Flat rules fail. Multi-hop Cypher still catches the path.
+                      the mule ring. Flat rules fail. Multi-hop Cypher still catches the path.
                     </p>
 
                     <div className="mutation-list">
@@ -802,12 +882,7 @@ export function App() {
                           ['burnerDevice', 'Swap mule to burner device'],
                         ] as const
                       ).map(([key, label], i) => (
-                        <button
-                          key={key}
-                          className="mutation"
-                          disabled={evasion[key]}
-                          onClick={() => applyEvasionMutation(key)}
-                        >
+                        <button key={key} className="mutation" disabled={evasion[key]} onClick={() => applyEvasionMutation(key)}>
                           <span className="row-rank">{String(i + 1).padStart(2, '0')}</span>
                           {label}
                           {evasion[key] && <span className="done">APPLIED</span>}
@@ -815,7 +890,7 @@ export function App() {
                       ))}
                     </div>
                     <div className="button-row">
-                      <button className="btn btn-quiet" onClick={() => bootCase('mule')}>
+                      <button className="btn btn-quiet" onClick={() => void bootDataset('ibm')}>
                         Reset Clean Ring
                       </button>
                       {!tightened && evasionMatrix.some((r) => r.status === 'missed') && (
@@ -868,7 +943,7 @@ export function App() {
               </section>
             )}
 
-            {sideTab === 'merge' && (
+            {sideTab === 'merger' && (
               <section className="section">
                 <div className="section-label">Entity Resolution</div>
                 <p className="prose">
@@ -878,7 +953,7 @@ export function App() {
                 </p>
 
                 {candidates.length === 0 ? (
-                  <p className="note">No fuzzy duplicates detected in current slice.</p>
+                  <p className="note">No fuzzy duplicate names in this dataset.</p>
                 ) : (
                   <div>
                     {candidates.map((c) => (
@@ -905,15 +980,14 @@ export function App() {
               </section>
             )}
 
-            {sideTab === 'watchdog' && (
+            {sideTab === 'pipeline' && (
               <>
                 <section className="section">
                   <div className="section-label">Proactive Daily Watchdog</div>
                   <p className="prose">
-                    Production transactions live in <strong>GB-scale Parquet lakes</strong>. The nightly pipeline scans Parquet
-                    out-of-core with <strong>DuckDB</strong>, writes a portable <strong>RelateDB .rl</strong> case file, stamps{' '}
-                    <span className="mono">(:Judgment)</span> alerts, and outputs a Markdown digest for MHA/I4C, RBI, or police
-                    escalation.
+                    Production transactions live in <strong>GB-scale Parquet lakes</strong>. A nightly job scans Parquet with{' '}
+                    <strong>DuckDB</strong>, writes a portable <strong>RelateDB .rl</strong> case file, stamps{' '}
+                    <span className="mono">(:Judgment)</span> alerts, and outputs a Markdown digest for escalation.
                   </p>
                   <div className="figures">
                     <Figure value="4.15M" label="Parquet rows scanned" />
@@ -943,10 +1017,10 @@ export function App() {
         <main className="center-col">
           <div className="canvas-toolbar">
             <div className="canvas-title">
-              <span className="canvas-kicker">{caseKind === 'mule' ? 'FINTECH MULES' : 'ICIJ OFFSHORE'}</span>
-              <span className="canvas-headline">{loadingMsg || lastRun?.label || 'Detective Corkboard'}</span>
+              <span className="canvas-kicker">{datasetLabel(dataset, csvSource?.name ?? null).toUpperCase()}</span>
+              <span className="canvas-headline">{loadError || loadingMsg || lastRun?.label || 'Investigation Board'}</span>
             </div>
-            {lastRun && (
+            {lastRun && !loadingMsg && (
               <span className="meta">
                 <span className="status-dot dot-forest" />
                 <strong>{lastRun.elapsedMs} ms</strong> · {lastRun.rows.length} rows
@@ -959,7 +1033,14 @@ export function App() {
             edges={graphEdges}
             selectedId={selectedNode?.id || null}
             onSelectNode={handleSelectNode}
-            showTimelapse={caseKind === 'mule'}
+            showTimelapse={hasFlow}
+            emptyText={
+              loadingMsg
+                ? ''
+                : viewRef.current.focus.length > 0
+                  ? 'No links for this view.'
+                  : 'Search a node, trace a path, or run the Pattern Finder.'
+            }
           />
 
           <div className="xray-drawer">
@@ -1014,14 +1095,13 @@ export function App() {
           </div>
         </main>
 
-        {/* RIGHT INSPECTOR + FREEZE SIMULATOR */}
+        {/* RIGHT INSPECTOR */}
         <aside className="inspector">
           {!selectedNode ? (
             <section className="section">
               <div className="section-label">Dossier</div>
               <p className="prose">
-                Select an <strong>Account, Device, Officer, or Shell Entity</strong> on the board to read its dossier and simulate
-                its <strong>freeze blast radius</strong>.
+                Click any node on the board to open its dossier. Then <strong>Expand +1 Hop</strong> to walk outward, step by step.
               </p>
             </section>
           ) : (
@@ -1032,7 +1112,7 @@ export function App() {
                   {selectedNode.groundTruth && (
                     <span className="meta t-crimson">
                       <span className="status-dot sq dot-crimson" />
-                      IBM GT · LAUNDERING
+                      LABELLED ILLICIT
                     </span>
                   )}
                 </div>
@@ -1040,9 +1120,40 @@ export function App() {
                 <div className="row-sub">{selectedNode.id}</div>
               </section>
 
+              {canAct && (
+                <section className="section">
+                  <div className="section-label">Actions</div>
+                  <div className="stack">
+                    <button className="btn btn-block btn-primary" onClick={handleExpand}>
+                      Expand +1 Hop
+                    </button>
+                    <button className="btn btn-block" onClick={handleToggleFreeze}>
+                      {frozenId === selectedNode.id ? 'Unfreeze Node' : 'Freeze / Cut Node'}
+                    </button>
+                    <div className="btn-pair">
+                      <button
+                        className={`btn ${selectedFeedback === 'CONFIRMED_MULE' ? 'btn-on' : 'btn-quiet'}`}
+                        onClick={() => handleFeedback(selectedNode.id, selectedFeedback === 'CONFIRMED_MULE' ? null : 'CONFIRMED_MULE')}
+                      >
+                        {selectedFeedback === 'CONFIRMED_MULE' ? 'Undo Suspicious' : 'Confirm Suspicious'}
+                      </button>
+                      <button
+                        className={`btn ${selectedFeedback === 'WHITELISTED_BENIGN' ? 'btn-on' : 'btn-quiet'}`}
+                        onClick={() =>
+                          handleFeedback(selectedNode.id, selectedFeedback === 'WHITELISTED_BENIGN' ? null : 'WHITELISTED_BENIGN')
+                        }
+                      >
+                        {selectedFeedback === 'WHITELISTED_BENIGN' ? 'Undo Benign' : 'Whitelist Benign'}
+                      </button>
+                    </div>
+                  </div>
+                  {feedbackNote && <div className="callout">{feedbackNote}</div>}
+                </section>
+              )}
+
               {selectedRisk && (
                 <section className="section">
-                  <div className="section-label">Risk Score &amp; Analyst Feedback</div>
+                  <div className="section-label">Auto Risk Score</div>
                   <div className="dossier-score">
                     <span className={`score ${TIER_TEXT[selectedRisk.tier]}`}>{selectedRisk.score}</span>
                     <span className="of">/ 100</span>
@@ -1058,73 +1169,26 @@ export function App() {
                       ))}
                     </ul>
                   )}
-                  <div className="stack">
-                    <button
-                      className={`btn btn-block ${selectedRisk.feedback === 'CONFIRMED_MULE' ? '' : 'btn-primary'}`}
-                      onClick={() =>
-                        handleFeedback(selectedRisk.id, selectedRisk.feedback === 'CONFIRMED_MULE' ? null : 'CONFIRMED_MULE')
-                      }
-                    >
-                      {selectedRisk.feedback === 'CONFIRMED_MULE' ? 'Undo Confirm Mule' : 'Confirm Mule + Propagate Risk'}
-                    </button>
-                    <button
-                      className="btn btn-block btn-quiet"
-                      onClick={() =>
-                        handleFeedback(selectedRisk.id, selectedRisk.feedback === 'WHITELISTED_BENIGN' ? null : 'WHITELISTED_BENIGN')
-                      }
-                    >
-                      {selectedRisk.feedback === 'WHITELISTED_BENIGN' ? 'Undo Whitelist' : 'Whitelist as Benign (Payroll/Merchant)'}
-                    </button>
-                  </div>
-                  {feedbackNote && <div className="callout">{feedbackNote}</div>}
                 </section>
               )}
 
-              {caseKind === 'mule' && selectedNode.type === 'Account' && freezeMetrics && (
+              {canAct && freezeMetrics && (
                 <section className={`section ${frozenId === selectedNode.id ? 'frozen-state' : ''}`}>
                   <div className="section-label">
                     Freeze Impact <span className="aside">1-3 hops</span>
                   </div>
                   <div className="figures">
-                    <Figure value={freezeMetrics.downstreamAccounts} label="Downstream accounts cut off" />
-                    <Figure value={freezeMetrics.directTransfersCut} label="Direct transfers cut" />
+                    <Figure value={freezeMetrics.downstreamAccounts} label="Downstream nodes cut off" />
+                    <Figure value={freezeMetrics.directTransfersCut} label="Direct links cut" />
                   </div>
-                  <div className="meta">
-                    Volume halted <strong>${freezeMetrics.volumeHalted.toLocaleString()}</strong>
-                  </div>
-                  <button className={`btn btn-block ${frozenId === selectedNode.id ? '' : 'btn-primary'}`} onClick={handleToggleFreeze}>
-                    {frozenId === selectedNode.id ? 'Unfreeze Account' : 'Simulate Freeze'}
-                  </button>
+                  {hasFlow && (
+                    <div className="meta">
+                      Volume halted <strong>${freezeMetrics.volumeHalted.toLocaleString()}</strong>
+                    </div>
+                  )}
                 </section>
               )}
             </>
-          )}
-
-          {caseKind === 'mule' && keystones.length > 0 && (
-            <section className="section">
-              <div className="section-label">Top 5 Keystone Mules</div>
-              <div className="list">
-                {keystones.map((k, i) => (
-                  <button
-                    key={k.id}
-                    className={`list-row ${selectedNode?.id === k.id ? 'active' : ''}`}
-                    onClick={() => inspectAccount(k.id, k.holder, k.groundTruth)}
-                  >
-                    <span className="row-rank">{String(i + 1).padStart(2, '0')}</span>
-                    <span className="row-main">
-                      <span className="row-title">{k.holder}</span>
-                      <span className="row-sub">
-                        {k.id} · {k.downstream} downstream · ${Math.round(k.volume).toLocaleString()}
-                      </span>
-                    </span>
-                    {frozenId === k.id && <span className="meta t-slate">FROZEN</span>}
-                  </button>
-                ))}
-              </div>
-              <p className="note">
-                Flagged accounts ranked by bounded <span className="mono">-[:SENT]-&gt;{'{1,3}'}</span> downstream reach, then volume.
-              </p>
-            </section>
           )}
 
           <section className="section">
@@ -1141,6 +1205,155 @@ export function App() {
         </aside>
       </div>
 
+      {csvModal && (
+        <div className="guide-backdrop" onClick={() => setCsvModal(null)}>
+          <div
+            className="guide-card csv-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="csv-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button className="guide-close" onClick={() => setCsvModal(null)} aria-label="Close CSV mapper">
+              CLOSE ×
+            </button>
+            <div className="guide-eyebrow">Load Your Own CSV</div>
+            <h2 id="csv-title" className="guide-title">Map Your Columns</h2>
+            <p className="guide-lede">
+              Any transaction export works. Pick which columns hold the sender and the receiver. The file is parsed in this tab and
+              never leaves it.
+            </p>
+
+            <div
+              className={`dropzone ${dragOver ? 'drag-over' : ''}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(true);
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver(false);
+                void handleCsvFile(e.dataTransfer.files[0]);
+              }}
+            >
+              <div className="button-row">
+                <button className="btn btn-primary" onClick={() => fileInputRef.current?.click()}>
+                  Choose .csv File
+                </button>
+                <button className="btn btn-quiet" onClick={() => openCsv('sample-mule-ring.csv', generateSampleCsv())}>
+                  Use Sample CSV
+                </button>
+                <button
+                  className="text-btn"
+                  onClick={() => download('redstring-sample-transactions.csv', generateSampleCsv(), 'text/csv;charset=utf-8')}
+                >
+                  Download Sample CSV
+                </button>
+              </div>
+              <span className="note">
+                {csvModal.csv ? (
+                  <>
+                    <span className="mono">{csvModal.name}</span> · {csvModal.csv.rowCount.toLocaleString()} rows ·{' '}
+                    {csvModal.csv.header.length} columns
+                  </>
+                ) : (
+                  'Or drop a file here.'
+                )}
+              </span>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".csv,text/csv"
+                hidden
+                onChange={(e) => {
+                  void handleCsvFile(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+            </div>
+
+            {csvModal.csv && csvModal.csv.header.length >= 2 && (
+              <>
+                <div className="map-grid">
+                  {(
+                    [
+                      ['source', 'Source Column', true, ''],
+                      ['target', 'Target Column', true, ''],
+                      ['amount', 'Amount Column', false, 'None (every link = 1)'],
+                      ['ts', 'Timestamp Column', false, 'None (use row order)'],
+                    ] as const
+                  ).map(([key, label, required, noneLabel]) => (
+                    <label key={key} className="field">
+                      <span className="field-head">
+                        <span>{label}</span>
+                        <span className="aside">{required ? 'required' : 'optional'}</span>
+                      </span>
+                      <select
+                        className="field-input"
+                        value={csvModal.mapping[key]}
+                        onChange={(e) =>
+                          setCsvModal({ ...csvModal, error: null, mapping: { ...csvModal.mapping, [key]: Number(e.target.value) } })
+                        }
+                      >
+                        <option value={-1}>{required ? 'Pick a column…' : noneLabel}</option>
+                        {csvModal.csv!.header.map((h, i) => (
+                          <option key={i} value={i}>
+                            {h || `Column ${i + 1}`}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+
+                <div className="preview-wrap">
+                  <table className="mini-table preview-table">
+                    <thead>
+                      <tr>
+                        {csvModal.csv.header.map((h, i) => {
+                          const role = (Object.keys(csvModal.mapping) as Array<keyof ColumnMapping>).find((k) => csvModal.mapping[k] === i);
+                          return (
+                            <th key={i} className={role ? 'mapped' : ''}>
+                              {h || `Column ${i + 1}`}
+                              {role && <span className="map-role">{ROLE_LABEL[role]}</span>}
+                            </th>
+                          );
+                        })}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {csvModal.csv.preview.map((r, ri) => (
+                        <tr key={ri}>
+                          {csvModal.csv!.header.map((_, ci) => (
+                            <td key={ci}>{r[ci] ?? ''}</td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+
+            {csvModal.error && <div className="import-error">{csvModal.error}</div>}
+
+            <div className="guide-actions">
+              <button className="btn btn-quiet" onClick={() => setCsvModal(null)}>
+                Cancel
+              </button>
+              <button
+                className="btn btn-primary"
+                disabled={!csvModal.csv || csvModal.mapping.source < 0 || csvModal.mapping.target < 0 || Boolean(loadingMsg)}
+                onClick={handleLoadCsv}
+              >
+                Load Into RelateDB
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {guideOpen && (
         <div className="guide-backdrop" onClick={closeGuide}>
           <div className="guide-card" role="dialog" aria-modal="true" aria-labelledby="guide-title" onClick={(e) => e.stopPropagation()}>
@@ -1150,36 +1363,36 @@ export function App() {
             <div className="guide-eyebrow">Quick Guide</div>
             <h2 id="guide-title" className="guide-title">Start Here in 4 Clicks</h2>
             <p className="guide-lede">
-              RedString finds money-mule rings by following the links between accounts. Everything runs in this browser tab.
+              RedString follows the links between accounts to find hidden rings. No rules run until you ask. Everything stays in this
+              browser tab.
             </p>
             <ol className="guide-steps">
               <li>
                 <span>
-                  <strong>Pick a case</strong> at the top: <em>01 Fintech Mules</em> or <em>02 ICIJ Offshore</em>.
+                  <strong>Pick a dataset</strong> at the top: 4 real or benchmark datasets, or <em>Load Your Own CSV</em>.
                 </span>
               </li>
               <li>
                 <span>
-                  <strong>Click a lens</strong> on the <em>Lenses</em> tab. The suspicious accounts turn crimson on the board. Press{' '}
-                  <em>Play</em> on the <em>Film Reel</em> to replay the money.
+                  <strong>Find a starting point.</strong> Search a name or ID, or open the <em>Pattern Finder</em> and set your own
+                  thresholds.
                 </span>
               </li>
               <li>
                 <span>
-                  <strong>Click a crimson account</strong> on the board (or one of the <em>Top 5 Keystone Mules</em>), then{' '}
-                  <em>Simulate Freeze</em> to see how much money stops.
+                  <strong>Click a node</strong>, then <em>Expand +1 Hop</em> to walk outward. <em>Freeze / Cut Node</em> shows how much
+                  money stops.
                 </span>
               </li>
               <li>
                 <span>
-                  <strong>Open Evasion</strong> and click the 4 tricks. Flat bank rules turn <span className="guide-missed">MISSED</span>{' '}
-                  while graph checks stay <span className="guide-caught">CAUGHT</span>.
+                  <strong>Trace a path</strong> between 2 IDs with <em>Find Connection</em>. The exact chain turns ink-black.
                 </span>
               </li>
             </ol>
             <div className="guide-more">
-              Then try <em>Merger</em> on Case 02, and save your work with <em>Export SAR</em> or <em>Seal Card</em>. The{' '}
-              <em>Cypher X-Ray</em> bar below the board shows the exact query behind every view.
+              Then try <em>Merger</em> for duplicate identities and <em>Evasion</em> on IBM AMLworld. Save with <em>Export SAR</em> or{' '}
+              <em>Seal Card</em>. The <em>Cypher X-Ray</em> bar shows the exact query behind every view.
             </div>
             <div className="guide-actions">
               <a className="btn btn-quiet" href="./how-it-works.html" target="_blank" rel="noopener">
@@ -1195,6 +1408,8 @@ export function App() {
     </div>
   );
 }
+
+const ROLE_LABEL: Record<keyof ColumnMapping, string> = { source: 'SOURCE', target: 'TARGET', amount: 'AMOUNT', ts: 'TIME' };
 
 const TIER_DOT: Record<AccountRiskRow['tier'], string> = {
   HIGH: 'dot-crimson',
@@ -1220,12 +1435,6 @@ function Figure({ value, label }: { value: React.ReactNode; label: string }) {
       <div className="figure-lbl">{label}</div>
     </div>
   );
-}
-
-function fmtPct(v: number | null): string {
-  if (v === null) return '–';
-  const pct = v * 100;
-  return `${pct > 0 && pct < 1 ? pct.toFixed(1) : pct.toFixed(0)}%`;
 }
 
 function UnlockBadge({ unlock }: { unlock: MergeUnlock }) {

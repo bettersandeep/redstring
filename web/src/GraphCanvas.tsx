@@ -8,6 +8,7 @@ interface Props {
   selectedId: string | null;
   onSelectNode: (node: GraphNode) => void;
   showTimelapse: boolean;
+  emptyText: string;
 }
 
 interface Hover {
@@ -58,7 +59,7 @@ function lookFor(n: GraphNode): NodeLook {
 
 const HALO_TYPES = new Set(['Account', 'Entity', 'Officer']);
 
-export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelectNode, showTimelapse }) => {
+export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelectNode, showTimelapse, emptyText }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cyRef = useRef<Core | null>(null);
   const [hover, setHover] = useState<Hover | null>(null);
@@ -236,7 +237,8 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
     if (target.length) {
       target.select();
     }
-  }, [selectedId]);
+    // Re-run on rebuild: a fresh Cytoscape instance has no selection.
+  }, [selectedId, nodes, edges]);
 
   // New graph = new timeline.
   useEffect(() => {
@@ -331,14 +333,14 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
           />
           <span className="timelapse-readout mono">
             {currentTs == null
-              ? `${steps.length} timestamps · full graph`
+              ? `${steps.length} timestamp${steps.length === 1 ? "" : "s"} · full graph`
               : `${currentLabel} · $${Math.round(volume).toLocaleString()} moved · ${step! + 1}/${steps.length}`}
           </span>
         </div>
       )}
       <div className="canvas-wrap">
         <div ref={containerRef} className="cy-container" />
-        {nodes.length === 0 && <div className="empty-canvas">No matching nodes for this view.</div>}
+        {nodes.length === 0 && emptyText && <div className="empty-canvas">{emptyText}</div>}
         <div className="canvas-controls">
           <button onClick={() => cyRef.current?.fit(undefined, 48)} title="Fit graph" aria-label="Fit graph">
             ⤢
