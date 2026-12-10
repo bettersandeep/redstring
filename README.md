@@ -54,7 +54,7 @@ Source: assertions in [`web/src/walk.check.ts`](web/src/walk.check.ts) (run by C
 
 ### 2. Real data at full scale: Spelling Bridges in the ICIJ Offshore Leaks
 
-Source: [`data/findings/spelling-bridges.md`](data/findings/spelling-bridges.md).
+Source: [`data/findings/spelling-bridges.json`](data/findings/spelling-bridges.json) and the hand judgments in [`spelling-bridges-judgments.csv`](data/findings/spelling-bridges-judgments.csv).
 
 - The whole Offshore Leaks graph (2,016,521 nodes, 3,339,264 relationships) loads into one Relate file with `relate import` in 11.4 s (160 MB).
 - It falls apart into 33,426 connected components.
@@ -75,7 +75,7 @@ Honest limits, from the same file:
 
 ### 3. Graph expansion from a seed: the reactive benchmark
 
-Source: [`data/cases/reactive_benchmark.md`](data/cases/reactive_benchmark.md).
+Source: [`data/cases/reactive_benchmark.json`](data/cases/reactive_benchmark.json).
 150 labelled seeds on the full 14-day IBM HI-Small data (3,577,950 edges), expanded 2 hops without reading labels.
 
 | Comparison | RedString (temporal filter + supernode cap) | Baseline |
@@ -90,8 +90,8 @@ IBM AMLworld is simulated.
 
 RedString is not a blind detector, and we measured that.
 
-- **v1** ([`data/cases/blind_digest.md`](data/cases/blind_digest.md)): labels held out until after scoring, one 24 h window. **0 of 12** HIGH flags were laundering accounts; the slice held 0 positives, and the triage pool was only 1.06x the base rate.
-- **v2** ([`data/cases/blind_triage_v2.md`](data/cases/blind_triage_v2.md)): rules [pre-registered](data/cases/blind_triage_v2_protocol.md) before any label was read, evaluated once. **v2 did not beat v1.**
+- **v1** ([`data/cases/blind_case.json`](data/cases/blind_case.json), `blind_eval`): labels held out until after scoring, one 24 h window. **0 of 12** HIGH flags were laundering accounts; the slice held 0 positives, and the triage pool was only 1.06x the base rate.
+- **v2** ([`data/cases/blind_triage_v2.json`](data/cases/blind_triage_v2.json)): rules pre-registered (the `protocol` and `frozen_lists_sha256` fields) before any label was read, evaluated once. **v2 did not beat v1.**
 
 | Method (primary pool, 3 windows of 72 h) | TP / flagged | Precision (95% Wilson) | Lift over 0.608% base rate |
 |---|---:|---:|---:|
@@ -105,7 +105,7 @@ What it means: simple label-free rules give a few-fold lift at best, while graph
 
 ## Human and agent on one case file
 
-Source: [`docs/mcp-session.md`](docs/mcp-session.md), two complete, unedited Claude Code sessions recorded on 2026-12-10.
+Source: two complete, unedited Claude Code sessions recorded on 2026-12-10. The resulting case file is [`data/cases/agent_roundtrip_case.json`](data/cases/agent_roundtrip_case.json).
 The agent's only tools were the Relate MCP tools (`get_schema`, `read_cypher`, `write_cypher`) and the [`redstring-investigator`](skills/redstring-investigator/SKILL.md) skill: no shell, no files, no web.
 
 The round trip (session B, IBM case):
@@ -132,7 +132,7 @@ relate --read-only -d data/cases/agent_roundtrip_case.rl \
 # 3 rows: analyst CONFIRMED_MULE (7 cites), analyst RESOLVED_DUPLICATE (2), agent:claude CONFIRMED_MULE (11)
 ```
 
-**Relate extension.** [`relate-extension/redstring`](relate-extension/redstring/README.md) puts RedString inside the Relate CLI:
+**Relate extension.** [`relate-extension/redstring`](relate-extension/redstring) puts RedString inside the Relate CLI:
 
 ```bash
 relate extension install redstring --from relate-extension/redstring
@@ -154,9 +154,9 @@ Run on a copy of `mule_daily_case.rl`, `walk --seed MULE-V01` prints: `MULE-V01 
 | **OPFS persistent store in a worker** | `RelateDb.open('opfs://<store>')` in a dedicated Web Worker | Work must survive a reload without a server | Each built-in dataset keeps its judgments, merges, freezes and walk stamps across reloads; **Clear workspace** resets it |
 | **Single-file `.rl`** | `data/cases/*.rl` | One portable file that an analyst, a CLI and an agent can all open | Case files from the pipeline, the extract step, **Export Case** + `scripts/case_to_rl.py`, and the agent round trip |
 | **Markdown Vault** | `data/cases/sar-vault/` | SAR evidence that humans read as notes and Cypher still queries | 14 `Account` + 14 `Judgment` notes; `verify_all.py` checks they match the `.rl` |
-| **`relate serve --mcp`** | stdio or streamable HTTP (`scripts/start_mcp.sh`) | An agent works on the same graph through a standard protocol, read-only for shared files | The agent sessions in `docs/mcp-session.md`; client configs in [`docs/mcp-guide.md`](docs/mcp-guide.md) |
+| **`relate serve --mcp`** | stdio or streamable HTTP (`scripts/start_mcp.sh`) | An agent works on the same graph through a standard protocol, read-only for shared files | The agent sessions above; client config below |
 | **`relate import`** | `scripts/spelling_bridges.py` | Bulk-load millions of rows into one file | Builds `icij_full.rl` (2,016,521 nodes) in 11.4 s, published as a [release asset](https://github.com/bettersandeep/redstring/releases/tag/data-icij-full-v1) |
-| **Vector + full-text indexes** | `CREATE VECTOR INDEX` + `CREATE FULLTEXT INDEX` in the browser and in `.rl` files | Investigators search by meaning, not exact spelling, and then follow the graph | One hybrid Cypher: `db.index.vector.queryNodes` + `db.index.fulltext.queryNodes` + 1-2 hop context. Local `all-MiniLM-L6-v2`, no API key. On 10 ICIJ queries, P@5 is 0.46 hybrid vs 0.36 vector only vs 0.28 full-text only ([eval](data/findings/hybrid-search-eval.md)) |
+| **Vector + full-text indexes** | `CREATE VECTOR INDEX` + `CREATE FULLTEXT INDEX` in the browser and in `.rl` files | Investigators search by meaning, not exact spelling, and then follow the graph | One hybrid Cypher: `db.index.vector.queryNodes` + `db.index.fulltext.queryNodes` + 1-2 hop context. Local `all-MiniLM-L6-v2`, no API key. On 10 ICIJ queries, P@5 is 0.46 hybrid vs 0.36 vector only vs 0.28 full-text only (`scripts/eval_hybrid_search.py`) |
 | **Command extension** | `relate run redstring ...` | Any Relate user gets the RedString rules without the browser | `walk`, `stamp`, `extract` |
 
 On Devpost the modes map to: In memory (browser), Directory (Markdown Vault), Single file (`.rl`).
@@ -203,7 +203,7 @@ graph LR
 | ICIJ Offshore Leaks | **Real** public records (presence does not mean wrongdoing) | 640-node case; Bridge Atlas 768 nodes; full store 2,016,521 nodes | ODbL 1.0, contents CC BY-SA 3.0 |
 | Elliptic | Removed: its license (CC BY-NC-ND 4.0) does not allow sharing modified slices | Not used | - |
 
-Details and attribution: [`DATA_LICENSES.md`](DATA_LICENSES.md).
+Attribution and model and font licenses: [Licenses and attribution](#licenses-and-attribution).
 Code: [MIT](LICENSE).
 
 ## Try the Cypher
@@ -271,7 +271,7 @@ In the full store, ids are integers.
 | Same shortest path after the merge | 1 hop | 143 |
 | Same 3-hop reach after the merge | 13,789 | 132 |
 
-More timings (an 11-hop shortest path, 3-hop reach of about 99,000 nodes in 168 ms) are in [`spelling-bridges.md` section 6](data/findings/spelling-bridges.md#6-scale-proof-cypher-on-icij_fullrl).
+More timings: an 11-hop shortest path, and a 3-hop reach of about 99,000 nodes in 168 ms.
 
 ## Architecture
 
@@ -297,8 +297,8 @@ Requirements: Python 3.9+ with `duckdb` (and `pyarrow` for Spelling Bridges), No
 | All committed case files (21 checks over 7 artifacts) | `python3 scripts/verify_all.py` | None |
 | Evasion A/B, Auto-Walk, case bundles, Bridge Atlas | `cd web && npm ci && npm run check` | None |
 | Browser app locally | `cd web && npm ci && npm run dev` | None |
-| Extension parity (75/75) | see [`relate-extension/redstring/README.md`](relate-extension/redstring/README.md#parity-with-the-browser) | None |
-| Agent sessions | see [`docs/mcp-session.md`](docs/mcp-session.md#reproduce) (needs Claude Code) | None |
+| Extension parity (75/75) | `cd web && npx esbuild ../relate-extension/parity.check.ts --bundle --platform=node --format=esm --outfile=/tmp/rs-parity.mjs && node /tmp/rs-parity.mjs` | None |
+| Agent sessions | `relate run redstring stamp` on a `case_to_rl.py` copy, then `claude -p` with the MCP config below and the skill (needs Claude Code) | None |
 | Case JSON to `.rl` and back | `python3 scripts/case_to_rl.py web/public/data/mule_case.json case.rl` / `python3 scripts/rl_to_case.py case.rl out.json` | None |
 | Spelling Bridges + `icij_full.rl` | `python3 scripts/spelling_bridges.py all --raw data/raw/icij --work ../bigdata` | ICIJ CSVs |
 | ICIJ browser case | `python3 scripts/slice_icij_case.py` | ICIJ CSVs |
@@ -336,12 +336,33 @@ curl -L -o data/raw/paysim_0.parquet \
 
 ```
 web/                React + Vite + Relate WASM browser app
-data/cases/         .rl case files, Markdown Vault, benchmark and blind-run reports
-data/findings/      Spelling Bridges finding, judgments, JSON
+data/cases/         .rl case files, Markdown Vault, benchmark and blind-run JSON
+data/findings/      Spelling Bridges JSON and hand judgments
 scripts/            DuckDB pipeline, extract, benchmarks, case_to_rl / rl_to_case, verify_all
 relate-extension/   RedString as a Relate command extension (walk, stamp, extract)
 skills/             redstring-investigator agent skill
-docs/               user guide, MCP guide, agent sessions, explainer, demo script, Devpost copy
+docs/               explainer, hero GIF, logo
 ```
 
-More: [User Guide](docs/user-guide.md), [2-minute explainer](docs/how-redstring-works.html), [MCP guide](docs/mcp-guide.md).
+More: [2-minute explainer](docs/how-redstring-works.html).
+
+## MCP client config
+
+Any MCP client (Claude Code, Claude Desktop, Cursor) can open a case file read-only:
+
+```json
+{"mcpServers": {"relate": {"command": "relate",
+  "args": ["serve", "--read-only", "--database", "/ABS/PATH/data/cases/mule_daily_case.rl", "--mcp", "stdio"]}}}
+```
+
+Leave out `"--read-only"` on a copy to give the agent `write_cypher` for judgments.
+
+## Licenses and attribution
+
+The code is [MIT](LICENSE). The MIT license does not cover the third-party data; each slice keeps the license of its source. Licenses were checked on 2026-12-10.
+
+- **ICIJ Offshore Leaks Database** ([source](https://offshoreleaks.icij.org/pages/database)): database under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), contents under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Data from the International Consortium of Investigative Journalists (ICIJ) Offshore Leaks Database. The slices (`icij_case.json`, `bridge_atlas.json`, `icij_offshore_case.*`, the `icij_full.rl` release) are derived databases shared under ODbL 1.0. Presence in the ICIJ data does not mean that a person or company broke the law.
+- **PaySim** ([source](https://www.kaggle.com/datasets/ealaxi/paysim1)): [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). E. A. Lopez-Rojas, A. Elmir, and S. Axelsson. "PaySim: A financial mobile money simulator for fraud detection". EMSS 2016. RedString selected rows, mapped each `step` to an hourly timestamp from 2024-01-01, and added display names.
+- **IBM AMLworld `HI-Small`** ([source](https://www.kaggle.com/datasets/ealtman2019/ibm-transactions-for-anti-money-laundering-aml)): [CDLA-Sharing-1.0](https://cdla.dev/sharing-1-0/). E. Altman, J. Blanuša, L. von Niederhäusern, B. Egressy, A. Anghel, K. Atasu. "Realistic Synthetic Financial Transactions for Anti-Money Laundering Models". NeurIPS 2023 ([arXiv:2306.16424](https://arxiv.org/abs/2306.16424)). RedString added holder names, devices, IP subnets, name variants and the planted ring (`MULE-*`, `CYCLE-*`, `TX-RING-*`), marked `synthetic: true`.
+- **all-MiniLM-L6-v2** ([sentence-transformers](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2), ONNX by [Xenova](https://huggingface.co/Xenova/all-MiniLM-L6-v2)): [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0), unchanged in `web/public/models/`. Embeddings keep the license of the data they describe.
+- **Fonts** (Instrument Serif, Inter, JetBrains Mono in `web/public/fonts/`): [SIL OFL 1.1](https://openfontlicense.org/).
