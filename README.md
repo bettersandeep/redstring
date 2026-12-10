@@ -25,21 +25,22 @@ Zero servers, zero API keys, and no data leaves your machine.
 | **Walk the graph** | Click a node to open its dossier, then **Expand +1 Hop** to grow the board one ring of neighbors at a time. **Freeze / Cut Node** shows the 1-3 hop blast radius. **Confirm Suspicious** / **Whitelist Benign** write `(:Judgment)` audit nodes and re-score neighbors. |
 | **Auto-Walk Ring** | From any selected node, a graph-walking cursor follows the single most suspicious real edge per hop (up to 5), queried live from RelateDB. Every hop shows its named rule scores (forward-in-time, fast dwell + retention, shared device / IP / `[:SAME_AS]` bridge, cycle closure), skips supernodes and whitelisted accounts, and lists the other branches it inspected. Step or play the walk on the board, then **Stamp Walk as (:Judgment)**. |
 | **`Merger` (entity resolution)** | Finds fuzzy duplicate names. **Merge (:SAME_AS)** writes a reversible `[:SAME_AS]` edge plus a `(:Judgment)` note and reports the newly bridged 3-hop reach. Real ICIJ example: `BIGLAND ENTERPRISES INC.` = `BIGLAND ENTREPRISES INC.` bridges **+9 nodes**. |
-| **`Evasion` (Flat Rules vs Cypher A/B)** | On IBM AMLworld, apply 4 launderer tricks as real Cypher writes (smurf split, extra mule hop, 45-min delay, burner device). 2 flat bank rules go **MISSED** while the graph checks stay **CAUGHT**. **Tighten Cypher Rule** patches the rules. |
+| **`Evasion` (Flat Rules vs Cypher A/B)** | On IBM AMLworld, apply 4 launderer tricks as real Cypher writes (smurf split, extra mule hop, 45-min delay, burner device). On the clean ring every check is **CAUGHT**. Smurfing beats the flat amount threshold and the delay beats the flat velocity rule, so 2 flat rules go **MISSED**, while every graph check stays **CAUGHT**: the pass-through check sums each mule's inflow and outflow inside a 60-minute window, so splits and fan-in do not break it. **Tighten Cypher Rule** patches the 2 flat rules. |
 | **`Pipeline` (proactive watchdog)** | `scripts/daily_mule_scan.py` scans a 4.15M-row Parquet file with DuckDB, writes a portable `.rl` case, stamps `(:Judgment)` alerts, and exports a Markdown Vault SAR. `--mode blind` runs the same pipeline with labels held out. Relate MCP serves the case to Claude or Cursor. |
-| **Evidence out** | **Film Reel** replays money in time order. **Cypher X-Ray** (collapsed by default) shows and re-runs the exact query behind every view. **Seal Card** saves an `.svg` case card. **Export SAR** saves a `.md` dossier. |
+| **Evidence out** | **Film Reel** replays money in time order (off for Elliptic, which has no timestamps, and for ICIJ ownership links). **Cypher X-Ray** (collapsed by default) shows and re-runs the exact query behind every view. **Seal Card** saves an `.svg` case card. **Export SAR** saves a `.md` dossier. |
 
 ## The 4 Datasets (Honest Provenance)
 
 | Picker label | Source | Real or simulated | Loaded in the browser | Labels |
 |---|---|---|---|---|
-| **IBM AMLworld (Banks)** | IBM AMLworld `HI-Small`, 4,150,000-row Parquet. DuckDB keeps one 24h window (1,114,921 rows). | Simulated benchmark. Device, IP subnet, and name-variant links plus a small set of calibration rings (`MULE-*`, `CYCLE-*`) are synthetic and marked `synthetic: true`. | 825 accounts, 855 transfers, 3 devices, 2 IP subnets | `is_laundering_gt` |
-| **PaySim (Mobile Money)** | PaySim, 6,362,620-row Parquet. `scripts/slice_open_datasets.py` keeps 220 fraud transfers, their neighbors, normal background traffic, and every real forward 2-hop chain that touches fraud (PaySim has only 6,732 such chains in 6.36M rows, 8 with fraud) plus 150 sampled benign chains. | Simulated from real mobile-money logs. No synthetic overlay added by RedString. | 1,123 wallets and merchants, 807 transfers | `isFraud` |
-| **Elliptic (Real Bitcoin)** | Elliptic Bitcoin dataset (234,355-edge list + classes). The slice starts from illicit transactions and keeps their 1-hop neighbors. | **100% real** blockchain transactions. Edges are UTXO flows. The edge list has no amounts, so each link counts as 1. | 339 transactions, 263 flow links (180 labelled illicit) | `class = 1` |
+| **IBM AMLworld (Banks)** | IBM AMLworld `HI-Small`, 4,150,000-row Parquet. DuckDB keeps one 24h window (1,114,921 rows). | Simulated benchmark. Device, IP subnet, and name-variant links plus a small set of calibration rings (`MULE-*`, `CYCLE-*`, 13 accounts and their `TX-RING-*` transfers) are synthetic and marked `synthetic: true`. The app tags ring accounts **PLANTED CALIBRATION RING** and leaves them out of the labelled-illicit count. | 825 accounts, 855 transfers, 3 devices, 2 IP subnets | `is_laundering_gt` |
+| **PaySim (Mobile Money)** | PaySim, 6,362,620-row Parquet. `scripts/slice_open_datasets.py` keeps 220 fraud transfers, their neighbors, normal background traffic, and every real forward 2-hop chain that touches fraud (PaySim has only 6,732 such chains in 6.36M rows, 8 with fraud) plus 150 sampled benign chains. | Simulated from real mobile-money logs. No synthetic overlay added by RedString. | 1,535 wallets and merchants, 1,092 transfers | `isFraud` |
+| **Elliptic (Real Bitcoin)** | Elliptic Bitcoin dataset (234,355-edge list + classes). The slice starts from illicit transactions and keeps their 1-hop neighbors. | **100% real** blockchain transactions. Edges are UTXO flows. The edge list has no amounts and no timestamps, so each link counts as 1, and the app turns off time-based signals (fast relay, hop delay, dwell) and the Film Reel. Node names never contain the class. | 339 transactions, 263 flow links (180 labelled illicit) | `class = 1` |
 | **ICIJ Offshore (Real Shells)** | [ICIJ Offshore Leaks Database](https://offshoreleaks.icij.org/), Panama and Pandora Papers. | **100% real** public records. | 640 nodes (486 entities, 118 officers, 36 intermediaries), 600 relationships | None (ownership, not a fraud label) |
 
 The PaySim and Elliptic slices are built around labelled fraud on purpose, so labelled nodes are far more common in them than in the full data.
-The **"N of M are labelled illicit"** line under Pattern Finder results is a sanity check on that slice, not a precision claim.
+The **"N of M real rows labelled illicit"** line under Pattern Finder results is a sanity check on that slice, not a precision claim.
+It counts only dataset rows; planted calibration rows are listed separately and never counted.
 Presence in the ICIJ data does not mean wrongdoing.
 
 Real ICIJ duplicates that the **Merger** tab finds:
@@ -88,7 +89,7 @@ Recall denominator = all 173 ground-truth laundering accounts in this case file.
 | `shared_herder_infra` | 14 | 14 | 0 | 100.0% | 8.1% |
 | `ALL (union)` | 14 | 14 | 0 | 100.0% | 8.1% |
 
-> This run includes the synthetic calibration rings, so its precision is optimistic.
+> This run includes the synthetic calibration rings (8 of the 14 flagged accounts are planted), so its precision is optimistic.
 > Read it as "the detectors fire on known ring shapes", not as field accuracy.
 > The blind run above is the honest number.
 
@@ -157,11 +158,12 @@ Client configs and 5 investigator prompts are in [`docs/mcp-guide.md`](docs/mcp-
 
 ```bash
 # Verify every artifact: 4 mule detectors + audit trail, 3 ICIJ queries,
-# Markdown Vault parity with .rl, and the blind risk scan (12 checks)
+# Markdown Vault parity with .rl, the blind risk scan, and the seed-to-case extract (14 checks)
 python3 scripts/verify_all.py          # expect: ALL CHECKS PASSED (exit 0)
 
 # Run the browser investigator (zero backend, zero API keys)
 cd web && npm install && npm run dev   # open http://localhost:5173
+npm run check                          # case-bundle, Auto-Walk and Evasion Lab checks (in web/)
 
 # Re-run the proactive daily scan (needs: pip install duckdb)
 python3 scripts/daily_mule_scan.py                          # demo mode, 24h window from 2022-09-01 00:00 UTC
@@ -179,8 +181,8 @@ Demo mode writes `mule_daily_case.rl`, `daily_digest.md`, the `sar-vault/` Markd
 IBM HI-Small covers 2022-09-01 to 2022-09-14.
 Use `--window-hours` >= 10 to keep the synthetic calibration rings.
 
-**Daily cron:** [`.github/workflows/daily-mule-scan.yml`](.github/workflows/daily-mule-scan.yml) runs every day at 02:00 UTC (07:30 IST), installs Relate, runs the scanner, and uploads the dated `.rl` case file and digest as build artifacts.
-It also supports manual `workflow_dispatch` with a custom Parquet path.
+**CI:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request: the web build, `npm run check`, and `scripts/verify_all.py` against the committed case files.
+The daily scan is a manual command (above), not a scheduled job, because it needs the raw IBM Parquet file, which is not in the repo.
 
 ## Repo Layout
 
@@ -191,3 +193,8 @@ scripts/         daily_mule_scan.py, slice_open_datasets.py, slice_icij_case.py,
 web/             React + Vite + @relate/relate-wasm browser investigator
 docs/            user-guide.md, how-redstring-works.html, mcp-guide.md, demo-script.md, devpost-submission.md
 ```
+
+## License
+
+Code: [MIT](LICENSE).
+The dataset slices in `data/` and `web/public/data/` keep their own licenses and attribution: see [`DATA_LICENSES.md`](DATA_LICENSES.md).

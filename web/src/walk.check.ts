@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initSync } from '@relate/relate-wasm';
-import { RedStringEngine, type WalkResult } from './relateEngine';
+import { RedStringEngine, type EvasionMutation, type WalkResult } from './relateEngine';
 
 initSync({ module: readFileSync('node_modules/@relate/relate-wasm/relate_bg.wasm') });
 const engine = new RedStringEngine();
@@ -41,6 +41,30 @@ assert.equal(stamp.rows[0].judgment_id, 'WALK-MULE-V01');
 engine.stampWalkJudgment(ring);
 assert.equal(engine.run('n', `MATCH (j:Judgment {id: 'WALK-MULE-V01'})-[:DECIDED]->(a {id: 'MULE-V01'}) RETURN count(j) AS n`).rows[0].n, 1, 're-stamp replaces');
 
+// Evasion Lab: the clean ring trips every graph check; each attack can only flip flat rules.
+const status = (tight = false) => Object.fromEntries(engine.evaluateEvasion(tight).map((r) => [r.id, `${r.kind}:${r.status}`]));
+const graphOk = (s: Record<string, string>) => Object.values(s).filter((v) => v.startsWith('graph')).every((v) => v !== 'graph:missed');
+const attacks: EvasionMutation[] = ['smurfed', 'extraHop', 'delayed', 'burnerDevice'];
+await load('mule');
+const clean = status();
+console.log('evasion clean', clean);
+assert.ok(Object.values(clean).every((v) => v.endsWith('caught') || v === 'graph:na'), 'clean ring: every check catches');
+for (const a of attacks) {
+  await load('mule');
+  engine.applyEvasionMutation(a);
+  const s = status();
+  console.log(`evasion ${a}`, s);
+  assert.ok(graphOk(s), `${a}: graph checks still catch`);
+}
+await load('mule');
+attacks.forEach((a) => engine.applyEvasionMutation(a));
+const all4 = status();
+console.log('evasion all 4', all4);
+assert.ok(graphOk(all4), 'all 4 attacks: graph checks still catch');
+assert.equal(all4.flat_amount, 'flat:missed');
+assert.equal(all4.flat_velocity, 'flat:missed');
+assert.ok(Object.values(status(true)).every((v) => v.endsWith('caught') || v === 'graph:na'), 'tightened rules recover');
+
 for (const f of ['paysim', 'elliptic']) {
   const b = await load(f);
   const w = engine.runGraphWalk(String(b.transactions[0].from_id), 5);
@@ -62,6 +86,11 @@ const el = engine.runGraphWalk('17796937', 5);
 show(el);
 assert.equal(el.steps.at(-1)?.stopReason, 'END_OF_DATA');
 assert.ok(!el.summary.includes('$'), 'no fake BTC amounts');
+// Elliptic has no timestamps: no time rule may score, and no name may leak the class.
+const elReasons = el.steps.flatMap((s) => [s.chosen, ...s.alternatives].flatMap((c) => c?.reasons ?? []));
+assert.ok(!elReasons.some((r) => /forward-in-time|dwell/.test(r)), 'no time rules on Elliptic');
+assert.ok(!engine.computeAutoRiskScores().rows.some((r) => r.reasons.includes('Fast relay <60m')), 'no fast relay on Elliptic');
+assert.equal(engine.run('n', `MATCH (a:Account) WHERE a.holder_name =~ '(?i).*(illicit|licit|unlabel).*' RETURN count(a) AS n`).rows[0].n, 0);
 
 const icij = await load('icij');
 const officer = (icij.nodes as Array<{ id: string; label: string }>).find((n) => n.label === 'Officer')!;
