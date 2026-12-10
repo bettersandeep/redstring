@@ -574,13 +574,13 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     if (searchRun) setLastRun(searchRun);
   }
 
-  /** Draw a judgment's cited node ids as a path on the board. */
+  /** Draw a judgment's cited node ids on the board. Cites are a set of nodes the author queried, not one chain. */
   async function showCites(j: CaseJudgment) {
     const ids = j.cites ?? [];
     if (ids.length === 0) return;
     setWalk(null);
     const shown = await showView({ focus: Array.from(new Set([...ids, j.target_id])), flagged: ids, path: ids });
-    setCiteNote(shown > 0 ? `Cited path drawn in ink: ${ids.join(' → ')}` : 'None of the cited ids are in this case.');
+    setCiteNote(shown > 0 ? `${ids.length} cited node${ids.length === 1 ? '' : 's'} highlighted: ${ids.join(' · ')}` : 'None of the cited ids are in this case.');
   }
 
   async function handleSearch(q: string) {
