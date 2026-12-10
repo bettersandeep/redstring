@@ -12,7 +12,9 @@
 **Try it now:** [redstring-liart.vercel.app](https://redstring-liart.vercel.app) and click **Run the 60-second case**.
 No login, no API key, no server: the graph database runs in your browser tab.
 
-<!-- HERO GIF -->
+![RedString "Run the 60-second case": two attacks make the flat bank rules miss, the graph checks still catch the planted ring, and Auto-Walk follows the money to the cash-out](docs/hero.gif)
+
+*Recorded on the live app, real time (22 s). The ring is planted calibration data, and the app says so.*
 
 RedString is a financial-crime investigation desk built on [Relate](https://relatedb.ai/) (Neo4j's embedded graph database, v1.6.0).
 An analyst loads a ledger or ownership records, walks and merges the network in Cypher, and stamps judgments into one Relate case file.
