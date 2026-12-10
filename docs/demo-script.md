@@ -2,66 +2,72 @@
 
 Target length: 2m45s.
 Record at 1920x1080.
-Prepare before recording: `cd web && npm run dev` in one terminal, the repo root in a second terminal, and the browser at `http://localhost:5173`.
-All numbers below come from the default run (`daily_digest.md`, window 2022-09-01 +24h).
+Prepare before recording: `cd web && npm run dev` in one terminal, the repo root in a second terminal, and the browser at `http://localhost:5173` with the Guide card closed.
+All numbers below come from the current data bundles, `data/cases/daily_digest.md`, and `data/cases/blind_digest.md`.
 
-## 0:00-0:20 - The real problem
+## 0:00-0:15 - The problem
 
-**Screen:** Title card "RedString", then a slow zoom on the mule graph.
-
-**Voiceover:**
-> Every day, fraud victims send money into mule accounts.
-> The mules split it, pass it hop by hop, and cash out within the hour.
-> Bank rules look at one transaction at a time, so a ring that keeps each transfer small and slow walks right through.
-> RedString looks at the shape of the money instead, and it runs fully on your laptop.
-
-## 0:20-0:55 - Browser WASM + Proactive Daily Alerts + Timelapse
-
-**Screen:** Browser workbench, Case 1 loaded. Point at the "0 API keys" and RelateDB WASM labels. Open the Proactive Daily Alerts panel. Play the Timelapse.
+**Screen:** Title card "RedString", then the empty editorial board with the **Dataset** picker in focus.
 
 **Voiceover:**
-> This is RelateDB running as WebAssembly inside the browser tab.
-> No server, no API key, no data leaves the machine.
-> Last night our watchdog scanned 4.15 million IBM AMLworld transactions from Parquet with DuckDB.
-> It loaded the 24-hour window into a Relate case file and ran 4 Cypher 25 detectors.
-> 14 accounts were flagged, and each one got a `Judgment` audit node in the graph.
-> The timelapse replays the day, and you can watch the ring form transfer by transfer.
+> Fraud money moves through chains of accounts, and every single account looks normal on its own.
+> Bank rules check one transaction at a time, so a ring that keeps each step small walks right through.
+> RedString is a universal graph investigator: it follows the links instead, and it runs fully in this browser tab.
 
-**Action:** Open the Cypher X-Ray drawer on one detector for 2 seconds to show the query and `elapsed_ms`.
+## 0:15-0:50 - IBM AMLworld: Pattern Finder, SHORTEST 1, Expand +1 Hop
 
-## 0:55-1:40 - Live Evasion Lab + Freeze Blast Radius
+**Screen:** **IBM AMLworld (Banks)** loaded. Point at the green `nodes · edges · ms` badge.
 
-**Screen:** Evasion Lab. Apply mutations one at a time: Split into Smurfs, Insert Extra Mule Hop, Add 45-Min Delay, Swap Burner Device. Keep the Caught/Missed matrix in frame.
+**Action:** On **Explore**, click **Pass-Through** under **03 Pattern Finder**. Drag **Max Hop Delay** from `≤ 60 min` to `≤ 15 min`; the list re-runs live.
 
 **Voiceover:**
-> Now let's think like the launderer.
-> Split the transfer into smurfs under $9,200: the single-transaction amount rule goes red, FAIL.
-> Add a 45-minute delay: the 15-minute velocity rule goes red too, FAIL.
-> Insert an extra mule hop and swap to a burner device.
-> The Cypher 25 quantified path pattern, `-[:SENT]->{2,5}`, still follows the money. CAUGHT.
-> Each mutation is a real Cypher write into the in-browser graph.
+> This is RelateDB running as WebAssembly. No server, no API key.
+> The board starts empty. Nothing runs until I ask.
+> Pass-Through finds accounts that forward most of what they receive. Every slider is a Cypher parameter, not a hard-coded rule.
 
-**Action:** Click Reset. Click the top Keystone Mule, then Freeze.
+**Action:** Under **02 Find Connection**, type `MULE-V01` and `MULE-CASH`, click **Trace Path**. Then click `MULE-HUB1` on the board and click **Expand +1 Hop** twice.
 
 **Voiceover:**
-> Before we freeze anything, we check the blast radius.
-> One click computes every transfer path, counterparty, and dollar cut within 3 hops.
-> The keystone list tells the analyst which single freeze breaks the most laundering flow.
+> One `SHORTEST 1` query traces the victim to the cash-out in 4 hops, and the chain turns ink-black.
+> Expand +1 Hop walks outward one ring of neighbors at a time.
 
-## 1:40-2:15 - Real ICIJ Offshore Leaks + Entity-Resolution Merge
+## 0:50-1:20 - Switch datasets: PaySim, then real Bitcoin
 
-**Screen:** Switch to Case 2. Show the ICIJ graph. Open the duplicate-identity panel. Merge `BIGLAND ENTERPRISES INC.` <-> `BIGLAND ENTREPRISES INC.`.
+**Action:** In the picker, choose **PaySim (Mobile Money)**. Click **Hubs**. Point at the result line **"12 of 25 are labelled illicit"**.
 
 **Voiceover:**
-> Case two is 100% real: a slice of the ICIJ Offshore Leaks database, Panama and Pandora Papers.
-> 640 real entities, officers, and intermediaries.
-> Look at this officer: BIGLAND ENTERPRISES, and BIGLAND ENTREPRISES, spelled wrong in the leak.
-> One click on Merge writes a reversible `SAME_AS` edge and a `Judgment` note.
-> Plus 9 nodes snap together. Two islands become one ownership network.
+> Same investigator, a different world: 6.36 million PaySim mobile-money rows, sliced to 807 transfers.
+> Hubs at 5 or more counterparties: 12 of the top 25 carry a fraud label. Labels are only shown after the search, never used by it.
 
-**Action (if time allows):** Merge `MOSSFON NOMINEES` <-> `MOSSFON NOMINEES LIMITED` and point at the "+10 newly bridged nodes" badge. Click Undo once to show it is reversible.
+**Action:** Choose **Elliptic (Real Bitcoin)**. Click **Hubs**, click the top hub, click **Expand +1 Hop**. Press **PLAY** on the **Film Reel**.
 
-## 2:15-2:45 - CLI + Markdown Vault + MCP + call to action
+**Voiceover:**
+> Now 100% real Bitcoin transactions from the Elliptic dataset.
+> Here only 1 of 5 hubs is labelled illicit, and we show that number as it is.
+> The Film Reel replays the flow in time order.
+
+## 1:20-1:50 - Evasion Lab A/B
+
+**Action:** Click the **Evasion** tab, click **Switch to IBM AMLworld**. Click the 4 mutations in order. Keep the CAUGHT / MISSED table in frame. Click **Tighten Cypher Rule**.
+
+**Voiceover:**
+> Now I play the launderer. Each button is a real Cypher write into the in-browser graph.
+> Split into smurfs under $9,200: the flat amount rule goes MISSED.
+> Add a 45-minute delay: the 15-minute velocity rule goes MISSED too.
+> Add a ghost mule hop and a burner phone. The graph checks still follow the money.
+> Tighten Cypher Rule patches the rules with a `-[:SENT]->{2,5}` quantified path.
+
+## 1:50-2:15 - ICIJ real shells: BIGLAND entity merge (+9 nodes)
+
+**Action:** Choose **ICIJ Offshore (Real Shells)**. On **Explore**, trace `12175695` to `12175731`: **"No connection within 6 hops"**. Open **Merger**, click **Merge (:SAME_AS)** on **BIGLAND ENTERPRISES INC. = BIGLAND ENTREPRISES INC.** Point at **+9 newly bridged nodes**. Go back to **Explore** and click **Trace Path** again: 1 hop.
+
+**Voiceover:**
+> Real ICIJ Offshore Leaks data: Panama and Pandora Papers.
+> These 2 officers look like strangers: no path within 6 hops.
+> But one is spelled "ENTREPRISES". One click writes a reversible `SAME_AS` edge and a Judgment audit note.
+> Plus 9 nodes snap together, and the path now exists.
+
+## 2:15-2:45 - Pipeline: verify_all.py, Markdown Vault SAR, MCP, honest blind run
 
 **Screen:** Terminal. Run:
 
@@ -69,25 +75,26 @@ All numbers below come from the default run (`daily_digest.md`, window 2022-09-0
 python3 scripts/verify_all.py
 ```
 
-Show `ALL CHECKS PASSED`. Then open `data/cases/sar-vault/Judgment/JDG-MULE-HUB1.md` in an editor or Obsidian. Then show the MCP command:
+Show `ALL CHECKS PASSED`. Then open `data/cases/sar-vault/Judgment/JDG-MULE-HUB1.md` in an editor or Obsidian. Then show:
 
 ```bash
 relate serve --read-only --database data/cases/mule_daily_case.rl --mcp stdio
 ```
 
+Flash `data/cases/blind_digest.md` on the evaluation table for 2 seconds.
+
 **Voiceover:**
-> Everything you saw is also on disk.
-> One script verifies both case files and the Markdown Vault.
-> Every flagged account becomes a readable SAR file that Relate still queries as a graph.
-> And Relate's built-in MCP gives Claude or Cursor read-only access to the case, locally.
+> Everything is also on disk. A nightly DuckDB job scans 4.15 million Parquet rows into one portable `.rl` case.
+> One script checks 4 artifacts: the case files, the blind scan, and the Markdown Vault, where every flagged account is a readable SAR file that Relate still queries as a graph.
+> Relate's built-in MCP gives Claude or Cursor read-only access, locally.
+> And we ran it blind, with labels held out: on that day, 0 of 12 HIGH flags were labelled laundering. We publish that.
 > RedString: follow the red string, not the single transaction.
-> The code and the live demo link are below.
 
 **End card:** RedString logo, repo URL, live demo URL, "Built on RelateDB".
 
 ## Recording checklist
 
 - [ ] Browser zoom at 100%, dev tools closed, no personal bookmarks visible.
-- [ ] Case 1 loaded and Evasion Lab reset before take.
+- [ ] Guide card dismissed, Cypher X-Ray collapsed, IBM AMLworld loaded before the take.
 - [ ] `python3 scripts/verify_all.py` passes before recording.
 - [ ] Final cut is at or under 3:00.
