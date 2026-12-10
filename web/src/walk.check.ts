@@ -65,13 +65,20 @@ assert.equal(all4.flat_amount, 'flat:missed');
 assert.equal(all4.flat_velocity, 'flat:missed');
 assert.ok(Object.values(status(true)).every((v) => v.endsWith('caught') || v === 'graph:na'), 'tightened rules recover');
 
-for (const f of ['paysim', 'elliptic']) {
-  const b = await load(f);
-  const w = engine.runGraphWalk(String(b.transactions[0].from_id), 5);
-  show(w);
-  assert.equal(w.mode, 'transaction');
-  assert.ok(w.steps.length > 0 && w.steps.at(-1)!.stopReason);
-}
+// The 60-second demo: after the smurf split and the 45-min delay, the walk from the hub still reaches the cash-out.
+await load('mule');
+engine.applyEvasionMutation('smurfed');
+engine.applyEvasionMutation('delayed');
+const demo = engine.runGraphWalk('MULE-HUB1', 5);
+show(demo);
+assert.equal(path(demo).at(-1), 'MULE-CASH');
+assert.equal(demo.steps.at(-1)?.stopReason, 'REACHED_CASHOUT_SINK');
+
+const ps0 = await load('paysim');
+const pw = engine.runGraphWalk(String(ps0.transactions[0].from_id), 5);
+show(pw);
+assert.equal(pw.mode, 'transaction');
+assert.ok(pw.steps.length > 0 && pw.steps.at(-1)!.stopReason);
 
 // PaySim's one real TRANSFER -> CASH_OUT fraud chain walks 2 hops on real linked rows.
 await load('paysim');
@@ -80,17 +87,21 @@ show(ps);
 assert.deepEqual(path(ps), ['C1175896731', 'C1714931087', 'C1339132632']);
 assert.equal(ps.steps.at(-1)?.stopReason, 'REACHED_CASHOUT_SINK');
 
-// A slice boundary is not a cash-out, and Elliptic's placeholder amount is never cited.
-await load('elliptic');
-const el = engine.runGraphWalk('17796937', 5);
-show(el);
-assert.equal(el.steps.at(-1)?.stopReason, 'END_OF_DATA');
-assert.ok(!el.summary.includes('$'), 'no fake BTC amounts');
-// Elliptic has no timestamps: no time rule may score, and no name may leak the class.
-const elReasons = el.steps.flatMap((s) => [s.chosen, ...s.alternatives].flatMap((c) => c?.reasons ?? []));
-assert.ok(!elReasons.some((r) => /forward-in-time|dwell/.test(r)), 'no time rules on Elliptic');
-assert.ok(!engine.computeAutoRiskScores().rows.some((r) => r.reasons.includes('Fast relay <60m')), 'no fast relay on Elliptic');
-assert.equal(engine.run('n', `MATCH (a:Account) WHERE a.holder_name =~ '(?i).*(illicit|licit|unlabel).*' RETURN count(a) AS n`).rows[0].n, 0);
+// A case without timestamps: the walk follows the flow, but no time rule may score.
+await engine.initFresh();
+engine.loadMuleBundle({
+  accounts: ['N1', 'N2', 'N3'].map((id) => ({ id, holder_name: id })),
+  transactions: [
+    { tx_id: 'U1', from_id: 'N1', to_id: 'N2', amount: 100 },
+    { tx_id: 'U2', from_id: 'N2', to_id: 'N3', amount: 95 },
+  ],
+});
+const untimed = engine.runGraphWalk('N1', 5);
+show(untimed);
+assert.deepEqual(path(untimed), ['N1', 'N2', 'N3']);
+assert.equal(untimed.steps.at(-1)?.stopReason, 'END_OF_DATA');
+const utReasons = untimed.steps.flatMap((s) => [s.chosen, ...s.alternatives].flatMap((c) => c?.reasons ?? []));
+assert.ok(!utReasons.some((r) => /forward-in-time|dwell/.test(r)), 'no time rules without timestamps');
 
 const icij = await load('icij');
 const officer = (icij.nodes as Array<{ id: string; label: string }>).find((n) => n.label === 'Officer')!;

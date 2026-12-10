@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { loadModel, semanticSearch, type CypherRunner, type SemanticBundle, type SemanticHit } from './semantic';
 
 export interface SemanticSearchProps {
@@ -32,6 +32,7 @@ export default function SemanticSearch({ engine, bundle, onShowOnBoard, limit = 
   const [hits, setHits] = useState<SemanticHit[] | null>(null);
   const [took, setTook] = useState<number | null>(null);
   const [active, setActive] = useState<string | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     setHits(null);
@@ -53,17 +54,21 @@ export default function SemanticSearch({ engine, bundle, onShowOnBoard, limit = 
       const r = await semanticSearch(engine, bundle, query, { limit });
       setHits(r.hits);
       setTook(r.elapsedMs);
-      setActive(null);
       setPhase({ kind: 'idle' });
+      // Never leave the board empty after a search: draw the top hit, and bring the list into view.
+      const top = r.hits[0];
+      setActive(top ? top.id : null);
+      if (top && onShowOnBoard) onShowOnBoard(top);
+      requestAnimationFrame(() => sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     } catch (err) {
       setPhase({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
     }
   };
 
   return (
-    <section className="section">
+    <section className="section" ref={sectionRef}>
       <div className="section-label">
-        Semantic Search <span className="aside">meaning + words + links</span>
+        04 Semantic Search <span className="aside">meaning + words + links</span>
       </div>
       <form onSubmit={submit} style={{ display: 'flex', gap: 8 }}>
         <input
