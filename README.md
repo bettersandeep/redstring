@@ -39,13 +39,14 @@ In the **Evasion** tab, you play the launderer against a ring on IBM AMLworld.
 **The ring is planted calibration data** (`MULE-*` accounts, marked `synthetic: true` and tagged **PLANTED CALIBRATION RING** in the app).
 It shows the mechanism, not a detection result.
 
-| State | 2 flat bank rules (amount threshold, velocity) | 4 graph checks (pass-through, smurf hub, cycle, quantified path to cash-out) |
+| State | 2 flat bank rules (amount threshold, velocity) | 3 graph checks (pass-through, smurf hub, quantified path to cash-out) |
 |---|---|---|
 | Clean ring | CAUGHT | CAUGHT |
 | After smurf split + extra mule hop + 45-min delay + burner device | **MISSED** | **CAUGHT** |
 | After **Tighten Cypher Rule** | CAUGHT | CAUGHT |
 
 Each attack is a real Cypher write.
+A fourth graph check, the circular cycle, reads N/A on this ring, because the ring has no loop.
 The pass-through check sums each mule's inflow and outflow inside a 60-minute window, so splits and fan-in do not break it.
 Source: assertions in [`web/src/walk.check.ts`](web/src/walk.check.ts) (run by CI); check definitions in [`web/src/relateEngine.ts`](web/src/relateEngine.ts).
 
