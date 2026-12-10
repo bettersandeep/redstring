@@ -290,11 +290,11 @@ SQL triages millions of rows; RedString investigates one small case; the analyst
 
 ## Reproduce
 
-Requirements: Python 3.9+ with `duckdb` (and `pyarrow` for Spelling Bridges), Node 22, and the Relate CLI v1.6.0.
+Requirements: Python 3.9+, Node 22, and the Relate CLI v1.6.0 (on PATH, in `~/.local/bin`, or set `RELATE_BIN`). Scripts that read raw data also need `duckdb` (and `pyarrow` for Spelling Bridges).
 
 | Artifact | Command | Raw data needed |
 |---|---|---|
-| All committed case files (21 checks over 7 artifacts) | `python3 scripts/verify_all.py` | None |
+| All committed case files (25 checks over 7 artifacts; needs only Python and the Relate CLI) | `python3 scripts/verify_all.py` | None |
 | Evasion A/B, Auto-Walk, case bundles, Bridge Atlas | `cd web && npm ci && npm run check` | None |
 | Browser app locally | `cd web && npm ci && npm run dev` | None |
 | Extension parity (75/75) | `cd web && npx esbuild ../relate-extension/parity.check.ts --bundle --platform=node --format=esm --outfile=/tmp/rs-parity.mjs && node /tmp/rs-parity.mjs` | None |

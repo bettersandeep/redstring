@@ -6,6 +6,7 @@ and a Browser WASM JSON bundle. Zero synthetic rings injected.
 
 import json
 import os
+import shutil
 import subprocess
 import time
 from datetime import datetime, timezone
@@ -13,7 +14,7 @@ from pathlib import Path
 
 import duckdb
 
-RELATE_BIN = os.environ.get("RELATE_BIN", os.path.expanduser("~/.local/bin/relate"))
+RELATE_BIN = os.environ.get("RELATE_BIN") or shutil.which("relate") or os.path.expanduser("~/.local/bin/relate")
 
 
 def slice_paysim(parquet_path: str):
