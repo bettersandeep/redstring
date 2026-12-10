@@ -30,3 +30,7 @@ __pycache__/
 !/README.md
 !skills/redstring-investigator/SKILL.md
 !data/cases/sar-vault/**/*.md
+# Evidence that README links to
+!docs/mcp-session.md
+!data/findings/spelling-bridges.md
+!data/findings/hybrid-search-eval.md

@@ -11,6 +11,7 @@ import { labelsCsv, parseCaseBundle, type CaseBundle } from './caseBundle';
 import { buildEvidenceCardSvg } from './evidenceCard';
 import { createEngineClient } from './engineClient';
 import { GraphCanvas } from './GraphCanvas';
+import AgentPanel from './AgentPanel';
 import SemanticSearch from './SemanticSearch';
 import type { SemanticBundle, SemanticHit } from './semantic';
 import {
@@ -37,7 +38,7 @@ import {
 } from './relateEngine';
 import bench from './generated/reactive_benchmark.json';
 
-type SideTab = 'explore' | 'merger' | 'evasion' | 'pipeline';
+type SideTab = 'explore' | 'agent' | 'merger' | 'evasion' | 'pipeline';
 type FinderMode = PatternMode | 'risk';
 
 interface EvasionState {
@@ -62,10 +63,10 @@ interface CsvModal {
 }
 
 const DATASETS: Array<{ key: Exclude<DatasetKey, 'custom' | 'case'>; label: string; file: string; rl: string; labelled: boolean }> = [
+  { key: 'atlas', label: 'ICIJ Bridge Atlas (full leak graph)', file: 'bridge_atlas.json', rl: 'icij_full.rl', labelled: false },
+  { key: 'icij', label: 'ICIJ Offshore (Real Shells)', file: 'icij_case.json', rl: 'icij_offshore_case.rl', labelled: false },
   { key: 'ibm', label: 'IBM AMLworld (Banks)', file: 'mule_case.json', rl: 'mule_daily_case.rl', labelled: true },
   { key: 'paysim', label: 'PaySim (Mobile Money)', file: 'paysim_case.json', rl: 'paysim_case.rl', labelled: true },
-  { key: 'icij', label: 'ICIJ Offshore (Real Shells)', file: 'icij_case.json', rl: 'icij_offshore_case.rl', labelled: false },
-  { key: 'atlas', label: 'ICIJ Bridge Atlas (full leak graph)', file: 'bridge_atlas.json', rl: 'icij_full.rl', labelled: false },
 ];
 
 const LOAD_CSV = '__load_csv';
@@ -147,7 +148,7 @@ const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
 
 const initialDataset = (): DatasetKey => {
   const saved = localStorage.getItem(DATASET_KEY);
-  return DATASETS.some((d) => d.key === saved) ? (saved as DatasetKey) : 'ibm';
+  return DATASETS.some((d) => d.key === saved) ? (saved as DatasetKey) : 'atlas';
 };
 
 /** Hops that actually moved the cursor; only the final step can have no chosen edge. */
@@ -228,6 +229,22 @@ export function App() {
   /** The loaded bundle, for Semantic Search (its `semantic` block holds the precomputed embeddings). */
   const [semanticBundle, setSemanticBundle] = useState<SemanticBundle | null>(null);
   /** The engine as Semantic Search sees it: every statement it runs lands in the Cypher X-Ray. */
+  /** The engine as the live agent sees it: reads run in Relate's read mode, and every statement lands in the Cypher X-Ray. */
+  const agentEngine = useMemo(
+    () => ({
+      run: async (label: string, cypher: string, params?: Record<string, unknown>) => {
+        const r = await engine.run(label, cypher, params);
+        if (!label.startsWith('Agent: ids')) setLastRun(r);
+        return r;
+      },
+      runRead: async (label: string, cypher: string, params?: Record<string, unknown>) => {
+        const r = await engine.runRead(label, cypher, params);
+        if (!label.startsWith('Agent: ids')) setLastRun(r);
+        return r;
+      },
+    }),
+    [engine],
+  );
   const xrayEngine = useMemo(
     () => ({
       run: async (label: string, cypher: string, params?: Record<string, unknown>) => {
@@ -445,6 +462,8 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     // An agent's case opens on its first cited path, so the round trip is visible at once.
     const first = agents.find((j) => (j.cites ?? []).length > 1);
     if (first) await showCites(first);
+    // The Atlas opens on its headline: one company filed in two leaks, with no link between the records.
+    else if (key === 'atlas') await showView({ focus: [DEMO_BRIDGE.a, DEMO_BRIDGE.b], flagged: [DEMO_BRIDGE.a, DEMO_BRIDGE.b], path: [] });
   }
 
   /** The one way to change dataset; resolves when the store is ready. */
@@ -581,6 +600,23 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     setWalk(null);
     const shown = await showView({ focus: Array.from(new Set([...ids, j.target_id])), flagged: ids, path: ids });
     setCiteNote(shown > 0 ? `${ids.length} cited node${ids.length === 1 ? '' : 's'} highlighted: ${ids.join(' · ')}` : 'None of the cited ids are in this case.');
+  }
+
+  /** The live agent's trail: what its latest query returned is flagged, earlier finds stay on the board for context. */
+  const agentTrail = useRef<string[]>([]);
+  async function showAgentTouch(ids: string[]) {
+    setWalk(null);
+    agentTrail.current = Array.from(new Set([...ids, ...agentTrail.current])).slice(0, 120);
+    await showView({ focus: agentTrail.current, flagged: ids, path: [] });
+  }
+
+  /** After an answer: reload agent judgments and draw the newest one's cites. */
+  async function refreshAgentJudgments() {
+    agentTrail.current = [];
+    const agents = (await engine.judgments()).filter((j) => isAgentActor(j.actor));
+    setAgentJudgments(agents);
+    const newest = [...agents].sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))[0];
+    if (newest && (newest.cites ?? []).length > 0) await showCites(newest);
   }
 
   async function handleSearch(q: string) {
@@ -1138,6 +1174,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
             {(
               [
                 ['explore', 'Explore'],
+                ['agent', 'Agent'],
                 ['merger', 'Merger'],
                 ['evasion', 'Evasion'],
                 ['pipeline', 'Pipeline'],
@@ -1356,6 +1393,18 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                   </p>
                 </section>
               </>
+            )}
+
+            {sideTab === 'agent' && (
+              <AgentPanel
+                engine={workspace ? agentEngine : null}
+                caseKey={`${dataset}|${caseSource?.name ?? ''}|${csvSource?.name ?? ''}`}
+                suggestions={agentSuggestions(dataset, caseSource?.bundle.kind)}
+                onTouch={(ids) => void showAgentTouch(ids)}
+                onDone={() => void refreshAgentJudgments()}
+                onReplay={() => void openAgentSessionCase()}
+                commands={surfaceCommands(dataset, selectedNode?.type !== 'Judgment' ? selectedNode?.id : undefined)}
+              />
             )}
 
             {sideTab === 'evasion' && (
@@ -2013,7 +2062,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                     : workspace.note ?? 'In memory: opened files and CSVs are not saved. A reload starts fresh.'}
               </dd>
               <dt>Privacy</dt>
-              <dd>0 API keys · 100% local execution</dd>
+              <dd>No API key needed · runs locally; only the Agent tab calls Anthropic, with your key</dd>
             </dl>
             {workspace?.mode === 'opfs' && (
               <button
@@ -2185,19 +2234,29 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
               CLOSE ×
             </button>
             <div className="guide-eyebrow">Quick Guide</div>
-            <h2 id="guide-title" className="guide-title">Watch a Launderer Slip Past the Rules</h2>
+            <h2 id="guide-title" className="guide-title">One Company, Two Leaks, No Link</h2>
             <p className="guide-lede">
-              RedString loads a ledger into a graph database inside this tab, then follows the money across accounts. Nothing leaves
-              the browser.
+              The whole ICIJ Offshore Leaks database, 2,016,521 nodes, fits in one Relate file. RedString found 749 strong spelling bridges in it
+              that ICIJ never linked. This tab runs Relate itself: nothing leaves the browser.
             </p>
             <div className="guide-runs">
-              <button className="guide-run primary" onClick={() => void runRingDemo()}>
-                <span className="guide-run-title">Run the 60-second case</span>
-                <span className="guide-run-sub">Two attacks beat the flat bank rules. Auto-Walk still walks the ring, hop by hop.</span>
+              <button className="guide-run primary" onClick={() => void runIcijDemo()}>
+                <span className="guide-run-title">Real data: join two islands</span>
+                <span className="guide-run-sub">QUANTOCK LIMITED is in the Panama Papers and the Pandora Papers, unlinked. One [:SAME_AS] edge joins them.</span>
               </button>
-              <button className="guide-run" onClick={() => void runIcijDemo()}>
-                <span className="guide-run-title">Real data: ICIJ merge</span>
-                <span className="guide-run-sub">QUANTOCK LIMITED sits in both the Panama Papers and the Pandora Papers, unlinked. One [:SAME_AS] joins them.</span>
+              <button className="guide-run" onClick={() => void runRingDemo()}>
+                <span className="guide-run-title">Why flat rules miss it</span>
+                <span className="guide-run-sub">Two attacks beat the bank rules on a planted ring. Auto-Walk still follows the money, hop by hop.</span>
+              </button>
+              <button
+                className="guide-run"
+                onClick={() => {
+                  closeGuide();
+                  setSideTab('agent');
+                }}
+              >
+                <span className="guide-run-title">Ask the live agent</span>
+                <span className="guide-run-sub">Paste your Anthropic key. Claude runs Cypher on this graph, lights up what it reads, and stamps a judgment.</span>
               </button>
             </div>
             <ol className="guide-steps">
@@ -2220,7 +2279,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
               </li>
               <li>
                 <span>
-                  <strong>Hand it on.</strong> <em>Export Case</em> writes every judgment and merge to JSON for the CLI and an AI agent.
+                  <strong>Hand it on.</strong> Ask the <em>Agent</em> tab, or <em>Export Case</em> for the Relate CLI and MCP server.
                 </span>
               </li>
             </ol>
@@ -2261,6 +2320,33 @@ const TIER_TEXT: Record<AccountRiskRow['tier'], string> = {
 };
 
 /** One (:Judgment): agents (`actor: 'agent:…'`) get the crimson rule and the AGENT tag; cited ids redraw as a path. */
+/** One-click questions for the live agent, per case. */
+function agentSuggestions(dataset: DatasetKey, caseKind?: string): string[] {
+  if (dataset === 'atlas' || dataset === 'icij' || (dataset === 'case' && caseKind === 'icij')) {
+    return [
+      'Are QUANTOCK LIMITED 10076801 (Panama Papers) and 240024102 (Pandora Papers) the same company? Check the evidence in the graph and stamp a judgment.',
+      'Which officers and intermediaries connect to QUANTOCK LIMITED? Cite the paths.',
+    ];
+  }
+  if (dataset === 'case') {
+    return ['Read every judgment in this case, check each one against the graph, and say where you agree or disagree. Stamp your own judgment.'];
+  }
+  if (dataset === 'ibm') {
+    return ['Follow the money out of MULE-HUB1 to the cash-out. Explain each hop with its cited edge and stamp a judgment.'];
+  }
+  return ['Find the largest chain of transfers labelled fraud and explain it with cited paths.'];
+}
+
+/** The same case in the Relate CLI, the RedString extension and the Relate MCP server. */
+function surfaceCommands(dataset: DatasetKey, seed?: string): string {
+  const start = seed ?? (dataset === 'atlas' ? '10076801' : dataset === 'icij' ? '10076801' : dataset === 'paysim' ? 'C1305486145' : 'MULE-V01');
+  return [
+    `python3 scripts/case_to_rl.py redstring-case-${dataset}.json case.rl`,
+    `relate run redstring walk --seed ${start} -d case.rl`,
+    `relate serve --read-only --database case.rl --mcp stdio`,
+  ].join('\n');
+}
+
 function JudgmentCard({ j, onCites }: { j: CaseJudgment; onCites: (j: CaseJudgment) => void }) {
   const agent = isAgentActor(j.actor);
   const cites = j.cites ?? [];
