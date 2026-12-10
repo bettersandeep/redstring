@@ -43,6 +43,25 @@ def slice_paysim(parquet_path: str):
             ORDER BY step ASC
             LIMIT 280
         ),
+        -- PaySim gives the mule a fresh id at each step, so chains are rare: 6,732 forward 2-hop chains in 6.36M rows,
+        -- 8 of them touching fraud. Keep every fraud chain plus a fixed sample of benign ones so multi-hop walks are real.
+        chain_pairs AS (
+            SELECT t1.step AS s1, t1.type AS ty1, t1.amount AS a1, t1.nameOrig AS o1, t1.nameDest AS d1, t1.isFraud AS f1,
+                   t2.step AS s2, t2.type AS ty2, t2.amount AS a2, t2.nameOrig AS o2, t2.nameDest AS d2, t2.isFraud AS f2
+            FROM read_parquet('{parquet_path}') t1
+            JOIN read_parquet('{parquet_path}') t2 ON t1.nameDest = t2.nameOrig AND t2.step >= t1.step
+            WHERE t1.nameOrig <> t1.nameDest AND t2.nameOrig <> t2.nameDest AND t1.amount > 0 AND t2.amount > 0
+        ),
+        picked AS (
+            SELECT * FROM chain_pairs WHERE f1 = 1 OR f2 = 1
+            UNION ALL
+            (SELECT * FROM chain_pairs WHERE f1 = 0 AND f2 = 0 ORDER BY hash(o1 || d1 || d2), s1 LIMIT 150)
+        ),
+        chain_tx AS (
+            SELECT s1 AS step, ty1 AS type, a1 AS amount, o1 AS nameOrig, d1 AS nameDest, f1 AS isFraud FROM picked
+            UNION ALL
+            SELECT s2, ty2, a2, o2, d2, f2 FROM picked
+        ),
         background AS (
             SELECT step, type, amount, nameOrig, nameDest, isFraud
             FROM read_parquet('{parquet_path}')
@@ -54,8 +73,9 @@ def slice_paysim(parquet_path: str):
             SELECT * FROM fraud_tx
             UNION ALL SELECT * FROM neighbors
             UNION ALL SELECT * FROM background
+            UNION ALL SELECT * FROM chain_tx
         )
-        LIMIT 820
+        ORDER BY step, nameOrig, nameDest
     """).fetchall()
 
     total_rows = con.execute(f"SELECT count(*) FROM read_parquet('{parquet_path}')").fetchone()[0]
@@ -106,7 +126,7 @@ def slice_paysim(parquet_path: str):
             "account_count": len(accounts),
             "tx_count": len(txs),
             "ground_truth_laundering_txs": sum(1 for t in txs if t["is_laundering"]),
-            "synthetic_infra_note": "PaySim mobile-money simulator (6.36M rows). Pure transaction slice with zero synthetic overlays.",
+            "synthetic_infra_note": "PaySim mobile-money simulator (6.36M rows). Pure transaction slice with zero synthetic overlays. PaySim rarely links accounts: only 6,732 forward 2-hop chains exist in 6.36M rows (8 touch fraud). This slice keeps all 8 fraud chains and a fixed sample of 150 benign chains; most other accounts appear once.",
             "generated_at": datetime.now(timezone.utc).isoformat(),
         },
         "accounts": list(accounts.values()),

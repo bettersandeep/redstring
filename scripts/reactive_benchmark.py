@@ -159,6 +159,8 @@ def main():
     Path(args.out_json).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out_json).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     Path(args.out_md).write_text(render_md(summary), encoding="utf-8")
+    # The Pipeline tab imports this copy, so its figures always match the last benchmark run.
+    Path("web/src/generated/reactive_benchmark.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 
     print(f"Scanned {rows_total:,} rows, {n_acc:,} accounts, {n_l:,} laundering (base rate {base_rate:.3%}) in {runtime_s}s")
     print(f"{'method':<15}{'review':>9}{'median':>8}{'recall':>9}{'precision':>11}{'lift':>8}")

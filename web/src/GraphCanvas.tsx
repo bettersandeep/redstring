@@ -174,6 +174,10 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
           } as any,
         },
         {
+          selector: '.walk-dim',
+          style: { opacity: 0.18 } as any,
+        },
+        {
           selector: 'node.walk-node',
           style: { 'border-color': '#B8291E', 'border-width': 3, 'border-style': 'solid', color: '#B8291E', 'font-weight': 700 } as any,
         },
@@ -297,7 +301,7 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
     if (!cy) return;
     const path = walkPath ?? [];
     cy.batch(() => {
-      cy.elements().removeClass('walk-node walk-head walk-alt walk-edge');
+      cy.elements().removeClass('walk-node walk-head walk-alt walk-edge walk-dim');
       if (path.length === 0) return;
       path.forEach((id) => cy.getElementById(id).addClass('walk-node'));
       cy.getElementById(path[path.length - 1]).addClass('walk-head');
@@ -311,7 +315,19 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
         // Bridge legs (account -> device <- account) run against the walk direction.
         (fwd.length ? fwd : cy.edges().filter((e) => e.data('source') === v && e.data('target') === u)).addClass('walk-edge');
       }
+      // Fade everything off the walk so the path reads even through a dense hub.
+      cy.elements().not('.walk-node, .walk-alt, .walk-edge').addClass('walk-dim');
     });
+    // Camera follows the cursor: frame the walked path and the branches inspected at its head.
+    if (path.length >= 2) {
+      // Fit, but never past 1.4x: a 1-hop frame at max zoom blows labels up to poster size.
+      const bb = cy.$('.walk-node, .walk-alt, .walk-edge').boundingBox();
+      const pad = 90;
+      const zoom = Math.min(1.4, (cy.width() - 2 * pad) / Math.max(bb.w, 1), (cy.height() - 2 * pad) / Math.max(bb.h, 1));
+      const pan = { x: cy.width() / 2 - (bb.x1 + bb.w / 2) * zoom, y: cy.height() / 2 - (bb.y1 + bb.h / 2) * zoom };
+      cy.stop();
+      cy.animate({ zoom, pan }, { duration: 350 });
+    }
   }, [walkKey, nodes, edges]);
 
   useEffect(() => {

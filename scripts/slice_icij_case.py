@@ -115,7 +115,7 @@ def slice_icij(raw_dir: str):
         "meta": {
             "case_id": "CASE-ICIJ-REAL-001",
             "title": "ICIJ Offshore Leaks Real Beneficial Ownership Slice",
-            "source": "ICIJ Offshore Leaks Database (Dec 2026 public release — 100% real public data)",
+            "source": "ICIJ Offshore Leaks Database (Dec 2026 public release, 100% real public data)",
             "duckdb_scan_ms": scan_ms,
             "node_count": len(nodes),
             "rel_count": len(clean_rels),
