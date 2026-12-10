@@ -1,7 +1,7 @@
 # Devpost Submission (ready to paste)
 
 Deadline: December 11, 2026, 6:00 PM PST.
-Replace `<REPO_URL>`, `<LIVE_URL>`, and `<VIDEO_URL>` before you submit.
+Replace https://github.com/bettersandeep/redstring, https://redstring-liart.vercel.app, and `<VIDEO_URL>` before you submit.
 
 ## Project Name
 
@@ -85,8 +85,8 @@ We wanted an investigator that makes no assumptions, works on any transaction da
 
 ## Links
 
-- Repo: `<REPO_URL>`
-- Live demo (no login, no API key): `<LIVE_URL>`
+- Repo: https://github.com/bettersandeep/redstring
+- Live demo (no login, no API key): https://redstring-liart.vercel.app
 - Video: `<VIDEO_URL>`
 
 ## Pre-Submit Checklist

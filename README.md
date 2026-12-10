@@ -9,6 +9,8 @@ Load a bank ledger, a mobile-money log, a Bitcoin graph, offshore ownership reco
 Then follow the links between accounts to find the rings that flat, one-transaction-at-a-time rules miss.
 Zero servers, zero API keys, and no data leaves your machine.
 
+**Try it live:** [redstring-liart.vercel.app](https://redstring-liart.vercel.app) (no login, no API key).
+
 > Built for the [Relate by Neo4j Hackathon ("Context, Connected")](https://relate.devpost.com/).
 > Runs on [RelateDB](https://relatedb.ai/) `v1.6.0` in 4 modes: Browser WASM, single-file `.rl`, Markdown Vault, and built-in MCP.
 > New to RedString? Read the [User Guide](docs/user-guide.md) or play the [2-minute explainer](docs/how-redstring-works.html).
@@ -21,6 +23,7 @@ Zero servers, zero API keys, and no data leaves your machine.
 | **Universal CSV Column Mapper** | Drop any transaction export. 4 dropdowns (Source, Target, Amount, Timestamp) auto-guess columns such as `nameOrig`, `nameDest`, `amount`, and `step`, and a 3-row preview tags each mapped column. Up to 20,000 rows, parsed in the tab. |
 | **Zero-assumption `Explore` tab** | No detector runs until you ask. **01 Search** a name or ID. **02 Find Connection** traces a `SHORTEST 1` path of up to 6 hops between 2 IDs. **03 Pattern Finder** has tunable sliders for **Pass-Through**, **Hubs**, **Cycles**, and **Auto Risk**. Every threshold is a Cypher query parameter. |
 | **Walk the graph** | Click a node to open its dossier, then **Expand +1 Hop** to grow the board one ring of neighbors at a time. **Freeze / Cut Node** shows the 1-3 hop blast radius. **Confirm Suspicious** / **Whitelist Benign** write `(:Judgment)` audit nodes and re-score neighbors. |
+| **Auto-Walk Ring** | From any selected node, a graph-walking cursor follows the single most suspicious real edge per hop (up to 5), queried live from RelateDB. Every hop shows its named rule scores (forward-in-time, fast dwell + retention, shared device / IP / `[:SAME_AS]` bridge, cycle closure), skips supernodes and whitelisted accounts, and lists the other branches it inspected. Step or play the walk on the board, then **Stamp Walk as (:Judgment)**. |
 | **`Merger` (entity resolution)** | Finds fuzzy duplicate names. **Merge (:SAME_AS)** writes a reversible `[:SAME_AS]` edge plus a `(:Judgment)` note and reports the newly bridged 3-hop reach. Real ICIJ example: `BIGLAND ENTERPRISES INC.` = `BIGLAND ENTREPRISES INC.` bridges **+9 nodes**. |
 | **`Evasion` (Flat Rules vs Cypher A/B)** | On IBM AMLworld, apply 4 launderer tricks as real Cypher writes (smurf split, extra mule hop, 45-min delay, burner device). 2 flat bank rules go **MISSED** while the graph checks stay **CAUGHT**. **Tighten Cypher Rule** patches the rules. |
 | **`Pipeline` (proactive watchdog)** | `scripts/daily_mule_scan.py` scans a 4.15M-row Parquet file with DuckDB, writes a portable `.rl` case, stamps `(:Judgment)` alerts, and exports a Markdown Vault SAR. `--mode blind` runs the same pipeline with labels held out. Relate MCP serves the case to Claude or Cursor. |
