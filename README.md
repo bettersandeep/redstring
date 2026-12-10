@@ -153,6 +153,7 @@ Run on a copy of `mule_daily_case.rl`, `walk --seed MULE-V01` prints: `MULE-V01 
 | **Markdown Vault** | `data/cases/sar-vault/` | SAR evidence that humans read as notes and Cypher still queries | 14 `Account` + 14 `Judgment` notes; `verify_all.py` checks they match the `.rl` |
 | **`relate serve --mcp`** | stdio or streamable HTTP (`scripts/start_mcp.sh`) | An agent works on the same graph through a standard protocol, read-only for shared files | The agent sessions in `docs/mcp-session.md`; client configs in [`docs/mcp-guide.md`](docs/mcp-guide.md) |
 | **`relate import`** | `scripts/spelling_bridges.py` | Bulk-load millions of rows into one file | Builds `icij_full.rl` (2,016,521 nodes) in 11.4 s, published as a [release asset](https://github.com/bettersandeep/redstring/releases/tag/data-icij-full-v1) |
+| **Vector + full-text indexes** | `CREATE VECTOR INDEX` + `CREATE FULLTEXT INDEX` in the browser and in `.rl` files | Investigators search by meaning, not exact spelling, and then follow the graph | One hybrid Cypher: `db.index.vector.queryNodes` + `db.index.fulltext.queryNodes` + 1-2 hop context. Local `all-MiniLM-L6-v2`, no API key. On 10 ICIJ queries, P@5 is 0.46 hybrid vs 0.36 vector only vs 0.28 full-text only ([eval](data/findings/hybrid-search-eval.md)) |
 | **Command extension** | `relate run redstring ...` | Any Relate user gets the RedString rules without the browser | `walk`, `stamp`, `extract` |
 
 On Devpost the modes map to: In memory (browser), Directory (Markdown Vault), Single file (`.rl`).
@@ -286,8 +287,6 @@ SQL triages millions of rows; RedString investigates one small case; the analyst
 
 ## Reproduce
 
-<!-- TODO(sandeep): coming in this release - hybrid vector + full-text + graph search (local all-MiniLM-L6-v2 in the browser, no API key). Add one line here and in "How it uses Relate" once phase1b/hybrid-search merges. -->
-
 Requirements: Python 3.9+ with `duckdb` (and `pyarrow` for Spelling Bridges), Node 22, and the Relate CLI v1.6.0.
 
 | Artifact | Command | Raw data needed |
@@ -306,16 +305,27 @@ Requirements: Python 3.9+ with `duckdb` (and `pyarrow` for Spelling Bridges), No
 | Demo watchdog case + Markdown Vault | `python3 scripts/daily_mule_scan.py` | IBM Parquet |
 | Seed-to-case extract | `python3 scripts/extract_case.py --seed 800058B80` | IBM Parquet |
 | PaySim case | `python3 scripts/slice_open_datasets.py` | PaySim Parquet |
+| Hybrid search embeddings + eval | `python3 scripts/embed_case.py icij` (also `mule`, `bridge`) / `python3 scripts/eval_hybrid_search.py` | None |
+| Hybrid search from the CLI | `python3 scripts/semantic_query.py "nominee directors in the British Virgin Islands" --case data/cases/icij_offshore_case.rl` | None |
 
 Raw data (put it in `data/raw/`):
 
 | Dataset | Source | Expected path |
 |---|---|---|
 | ICIJ Offshore Leaks | [offshoreleaks.icij.org/pages/database](https://offshoreleaks.icij.org/pages/database) | `data/raw/icij/nodes-*.csv`, `relationships.csv` |
-| IBM AMLworld `HI-Small` | [kaggle.com/datasets/ealtman2019/ibm-transactions-for-anti-money-laundering-aml](https://www.kaggle.com/datasets/ealtman2019/ibm-transactions-for-anti-money-laundering-aml) | `data/raw/ibm_hi_small_0.parquet` |
-| PaySim | [kaggle.com/datasets/ealaxi/paysim1](https://www.kaggle.com/datasets/ealaxi/paysim1) | `data/raw/paysim_0.parquet` |
+| IBM AMLworld `HI-Small` | [kaggle.com/datasets/ealtman2019/ibm-transactions-for-anti-money-laundering-aml](https://www.kaggle.com/datasets/ealtman2019/ibm-transactions-for-anti-money-laundering-aml) | `data/raw/ibm_hi_small_0.parquet` (download below) |
+| PaySim | [kaggle.com/datasets/ealaxi/paysim1](https://www.kaggle.com/datasets/ealaxi/paysim1) | `data/raw/paysim_0.parquet` (download below) |
 
-<!-- TODO(sandeep): the Kaggle downloads are CSV; add the exact step you used to make ibm_hi_small_0.parquet and paysim_0.parquet (the scripts read column names such as "Account.1"). -->
+The two Parquet files are the Hugging Face Parquet conversions of public mirrors of those Kaggle datasets (shard 0 of each; the IBM shard holds the 4,150,000 rows the scripts use).
+Their sizes match the files this repo was built from byte for byte.
+
+```bash
+mkdir -p data/raw
+curl -L -o data/raw/ibm_hi_small_0.parquet \
+  https://huggingface.co/api/datasets/eexzzm/IBM-Transactions-for-Anti-Money-Laundering-HI-Small-Trans/parquet/default/train/0.parquet
+curl -L -o data/raw/paysim_0.parquet \
+  https://huggingface.co/api/datasets/purulalwani/Synthetic-Financial-Datasets-For-Fraud-Detection/parquet/default/train/0.parquet
+```
 
 **CI:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs the web build, `npm run check` and `scripts/verify_all.py` on every push and pull request.
 

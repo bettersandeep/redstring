@@ -44,6 +44,7 @@ At full scale, the entire ICIJ Offshore Leaks database sits in one Relate file, 
 - **Blind detection, reported as is:** v1 flagged 0 of 12 correctly (`data/cases/blind_digest.md`).
   A pre-registered v2 did not beat v1: 2.00% precision (95% CI 0.92-4.29%) vs 3.67% (2.06-6.45%) (`data/cases/blind_triage_v2.md`).
   So RedString is the investigation desk after detection, not a detector.
+- **Hybrid search** (10 ICIJ queries, precision at 5): 0.46 vector + full-text vs 0.36 vector only vs 0.28 full-text only (`data/findings/hybrid-search-eval.md`).
 - **Extension parity:** `relate run redstring walk` matches the browser on 75/75 seeds (`relate-extension/redstring/README.md`).
 
 ## How it uses Relate
@@ -56,6 +57,7 @@ At full scale, the entire ICIJ Offshore Leaks database sits in one Relate file, 
 | Markdown Vault (directory) | SAR notes humans read and Cypher queries (`data/cases/sar-vault/`) |
 | `relate serve --mcp` | The AI agent reads and writes judgments on the same case file |
 | `relate import` | Builds the full ICIJ store (2,016,521 nodes) |
+| Vector + full-text indexes | One hybrid Cypher (`db.index.vector.queryNodes` + `db.index.fulltext.queryNodes` + graph hops), local `all-MiniLM-L6-v2`, no API key |
 | Command extension | `relate run redstring walk / stamp / extract` |
 
 Devpost mode filter: choose **In memory**, **Directory** and **Single file**.
@@ -78,6 +80,7 @@ Relate v1.6.0 (`@relate/relate-wasm`, `relate` CLI, `relate serve --mcp`, `relat
 | ICIJ Offshore Leaks Database | Real public records | ODbL 1.0, contents CC BY-SA 3.0; attribution: ICIJ |
 | IBM Transactions for AML (AMLworld) `HI-Small` | Simulated; RedString adds a planted calibration ring and planted devices, flagged `synthetic: true` | CDLA-Sharing-1.0 |
 | PaySim | Simulated | CC BY-SA 4.0 |
+| all-MiniLM-L6-v2 embedding model (self-hosted, int8 ONNX) | Model | Apache-2.0 |
 | Elliptic | Removed (CC BY-NC-ND 4.0 does not allow sharing modified slices) | - |
 
 Full attribution: `DATA_LICENSES.md`.
