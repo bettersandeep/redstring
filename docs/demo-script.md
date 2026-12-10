@@ -40,12 +40,6 @@ All numbers below come from the current data bundles, `data/cases/daily_digest.m
 > Same investigator, a different world: 6.36 million PaySim mobile-money rows, sliced to 1,092 transfers.
 > Hubs at 5 or more counterparties: 12 of the top 25 carry a fraud label. Labels are only shown after the search, never used by it.
 
-**Action:** Choose **Elliptic (Real Bitcoin)**. Click **Hubs**, click the top hub, click **Expand +1 Hop**.
-
-**Voiceover:**
-> Now 100% real Bitcoin transactions from the Elliptic dataset.
-> Here only 1 of 5 hubs is labelled illicit, and we show that number as it is.
-> Elliptic has no timestamps, so RedString turns off every time-based signal and the Film Reel here.
 
 ## 1:20-1:50 - Evasion Lab A/B
 

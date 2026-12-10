@@ -19,7 +19,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm run build
-      # caseBundle.check.ts + walk.check.ts (Auto-Walk, Evasion Lab, Elliptic no-time rules)
+      # caseBundle.check.ts + walk.check.ts (Auto-Walk, Evasion Lab)
       - run: npm run check
 
   verify-case-files:
