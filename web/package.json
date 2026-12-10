@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "check": "esbuild src/caseBundle.check.ts --bundle --platform=node --format=esm --outfile=/tmp/rs-check.mjs --log-level=warning && node /tmp/rs-check.mjs && esbuild src/walk.check.ts --bundle --platform=node --format=esm --outfile=/tmp/rs-walk.mjs --log-level=warning && node /tmp/rs-walk.mjs"
+    "check": "esbuild src/caseBundle.check.ts --bundle --platform=node --format=esm --outfile=/tmp/rs-check.mjs --log-level=warning && node /tmp/rs-check.mjs && esbuild src/walk.check.ts --bundle --platform=node --format=esm --outfile=/tmp/rs-walk.mjs --log-level=warning && node /tmp/rs-walk.mjs && esbuild src/bridgeAtlas.check.ts --bundle --platform=node --format=esm --outfile=/tmp/rs-atlas.mjs --log-level=warning && node /tmp/rs-atlas.mjs"
   },
   "dependencies": {
     "@relate/relate-wasm": "^1.6.0",
