@@ -23,7 +23,7 @@ If `write_cypher` is not in your tool list, the case is read-only: do not try to
 
 Two case formats exist. `get_schema` tells you which one you have.
 
-Transaction case (IBM AMLworld, PaySim, Elliptic):
+Transaction case (IBM AMLworld, PaySim):
 
 - `(:Account {id, holder_name, bank_id, account_age_days, total_in, total_out, is_laundering_gt, synthetic?})`
 - `(:Account)-[:SENT {tx_id, amount, currency, payment_format, ts, ts_str, is_laundering, synthetic?}]->(:Account)`. `ts` is epoch seconds.

@@ -34,7 +34,7 @@ Re-stamping the same actor, status and target replaces the old judgment.
 
 ## Parity with the browser
 
-`relate-extension/parity.check.ts` walks 25 seeds on each of the mule, ICIJ, PaySim and Elliptic bundles in the browser engine and with `relate run redstring walk`, and asserts the same path, scores, reasons, stop and summary:
+`relate-extension/parity.check.ts` walks 25 seeds on each of the mule, ICIJ and PaySim bundles in the browser engine and with `relate run redstring walk`, and asserts the same path, scores, reasons, stop and summary:
 
 ```bash
 cd web && npx esbuild ../relate-extension/parity.check.ts --bundle --platform=node --format=esm \

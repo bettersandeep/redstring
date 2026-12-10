@@ -16,7 +16,7 @@ const relate = process.env.RELATE_BIN ?? `${process.env.HOME}/.local/bin/relate`
 const tmp = mkdtempSync(join(tmpdir(), 'rs-parity-'));
 let compared = 0;
 
-for (const f of ['mule', 'icij', 'paysim', 'elliptic']) {
+for (const f of ['mule', 'icij', 'paysim']) {
   const json = `public/data/${f}_case.json`;
   const b = JSON.parse(readFileSync(json, 'utf8'));
   await engine.initFresh();
