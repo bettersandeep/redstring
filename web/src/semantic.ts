@@ -5,8 +5,10 @@
 
 type Row = Record<string, unknown>;
 /** Anything with RedStringEngine.run's shape. */
+type RunResult = { rows: Row[]; error: string | null; elapsedMs: number };
+/** Anything with RedStringEngine.run's shape: the in-thread engine (sync) or the worker client (async). */
 export interface CypherRunner {
-  run(label: string, cypher: string, params?: Record<string, unknown>): { rows: Row[]; error: string | null; elapsedMs: number };
+  run(label: string, cypher: string, params?: Record<string, unknown>): RunResult | Promise<RunResult>;
 }
 
 export interface SemanticBundle {
@@ -131,20 +133,20 @@ function decodeEmb(b64: string): number[] {
 }
 
 /** Writes bundle embeddings into the loaded graph and creates both indexes. Idempotent per database. */
-export function ensureSemanticIndex(engine: CypherRunner, bundle: SemanticBundle): number {
+export async function ensureSemanticIndex(engine: CypherRunner, bundle: SemanticBundle): Promise<number> {
   const items = bundle.semantic?.items ?? [];
   if (items.length === 0) throw new Error('This case has no embeddings. Run scripts/embed_case.py for it.');
-  const have = engine.run('Semantic: index check', `MATCH (n) WHERE n.emb IS NOT NULL RETURN count(n) AS n`);
+  const have = await engine.run('Semantic: index check', `MATCH (n) WHERE n.emb IS NOT NULL RETURN count(n) AS n`);
   if (Number(have.rows[0]?.n ?? 0) > 0) return Number(have.rows[0].n);
-  const must = (label: string, cypher: string, params?: Record<string, unknown>) => {
-    const r = engine.run(label, cypher, params);
+  const must = async (label: string, cypher: string, params?: Record<string, unknown>) => {
+    const r = await engine.run(label, cypher, params);
     if (r.error) throw new Error(r.error);
     return r.rows;
   };
   const labels = new Set<string>();
   for (let i = 0; i < items.length; i += 200) {
     const rows = items.slice(i, i + 200).map((it) => ({ id: it.id, text: it.text, emb: decodeEmb(it.emb) }));
-    const got = must(
+    const got = await must(
       'Semantic: attach embeddings',
       `UNWIND $rows AS r MATCH (n {id: r.id}) SET n.emb = r.emb, n.search_text = r.text RETURN DISTINCT labels(n)[0] AS label`,
       { rows },
@@ -152,16 +154,16 @@ export function ensureSemanticIndex(engine: CypherRunner, bundle: SemanticBundle
     got.forEach((g) => labels.add(String(g.label)));
   }
   const lab = [...labels].sort().join('|');
-  must(
+  await must(
     'Semantic: vector index',
     `CREATE VECTOR INDEX ${VEC_INDEX} IF NOT EXISTS FOR (n:${lab}) ON n.emb OPTIONS {indexConfig: {\`vector.dimensions\`: ${bundle.semantic!.dims}, \`vector.similarity_function\`: 'cosine'}}`,
   );
-  must('Semantic: full-text index', `CREATE FULLTEXT INDEX ${TEXT_INDEX} IF NOT EXISTS FOR (n:${lab}) ON EACH [n.search_text, n.holder_name]`);
+  await must('Semantic: full-text index', `CREATE FULLTEXT INDEX ${TEXT_INDEX} IF NOT EXISTS FOR (n:${lab}) ON EACH [n.search_text, n.holder_name]`);
   return items.length;
 }
 
 /** Runs HYBRID_CYPHER with a precomputed query vector. */
-export function hybridSearch(engine: CypherRunner, qvec: number[], query: string, opts: SemanticOptions = {}) {
+export async function hybridSearch(engine: CypherRunner, qvec: number[], query: string, opts: SemanticOptions = {}) {
   const lucene = luceneQuery(query);
   if (!lucene) throw new Error('Type a search term with letters or digits.');
   const params = {
@@ -174,7 +176,7 @@ export function hybridSearch(engine: CypherRunner, qvec: number[], query: string
     wf: opts.wf ?? 1,
     wg: opts.wg ?? 0,
   };
-  const r = engine.run('Hybrid Search (vector + full-text + graph)', HYBRID_CYPHER, params);
+  const r = await engine.run('Hybrid Search (vector + full-text + graph)', HYBRID_CYPHER, params);
   if (r.error) throw new Error(r.error);
   const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
   const hits: SemanticHit[] = r.rows.map((x) => ({
@@ -238,6 +240,6 @@ export async function embedQuery(text: string): Promise<number[]> {
 export async function semanticSearch(engine: CypherRunner, bundle: SemanticBundle, query: string, opts: SemanticOptions = {}) {
   if (!luceneQuery(query)) throw new Error('Type a search term with letters or digits.');
   const qvec = await embedQuery(query);
-  ensureSemanticIndex(engine, bundle);
+  await ensureSemanticIndex(engine, bundle);
   return hybridSearch(engine, qvec, query, opts);
 }
