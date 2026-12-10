@@ -2,7 +2,7 @@
 """
 Slice real PaySim Mobile Money (6.36M-row Parquet) and real Elliptic Bitcoin (203K-node CSV)
 into compact, faithful RelateDB `.rl` stores + Browser WASM JSON bundles.
-Zero synthetic rings injected — 100% authentic open-dataset slices.
+Zero synthetic rings injected, 100% authentic open-dataset slices.
 """
 
 import json
