@@ -63,6 +63,7 @@ const DATASETS: Array<{ key: Exclude<DatasetKey, 'custom' | 'case'>; label: stri
   { key: 'ibm', label: 'IBM AMLworld (Banks)', file: 'mule_case.json', rl: 'mule_daily_case.rl', labelled: true },
   { key: 'paysim', label: 'PaySim (Mobile Money)', file: 'paysim_case.json', rl: 'paysim_case.rl', labelled: true },
   { key: 'icij', label: 'ICIJ Offshore (Real Shells)', file: 'icij_case.json', rl: 'icij_offshore_case.rl', labelled: false },
+  { key: 'atlas', label: 'ICIJ Bridge Atlas (full leak graph)', file: 'bridge_atlas.json', rl: 'icij_full.rl', labelled: false },
 ];
 
 const LOAD_CSV = '__load_csv';
@@ -84,8 +85,6 @@ const WALK_STEP_MS = 900;
 /** Dwell per scripted beat, after its engine work has finished. */
 const DEMO_BEAT_MS = 2400;
 const DEMO_HOP_MS = 1700;
-/** The ICIJ spelling pair the Merger finds: same officer, one transposed letter. */
-const BIGLAND = { a: '12175695', b: '12175731' };
 
 /** Cut a board label, marking the cut. */
 const clip = (s: string, n = 22): string => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
@@ -96,6 +95,35 @@ const storeTag = (v: unknown): string => {
   for (const ch of String(v ?? '')) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
   return h.toString(36);
 };
+
+/** One spelling bridge from `bridge_atlas.json` `meta.bridges` (scripts/spelling_bridges.py). */
+interface Bridge {
+  a: string;
+  b: string;
+  a_name: string;
+  b_name: string;
+  rule: string;
+  reason: string;
+  tier: string;
+  evidence: string[];
+  cross_leak: boolean;
+  a_source: string;
+  b_source: string;
+  component_sizes: [number, number];
+  reach_before: { a: number; b: number };
+  reach_after: { a: number; b: number };
+  bundle_reach_before?: { a: number; b: number };
+  bundle_reach_after?: { a: number; b: number };
+}
+
+const FINDINGS_URL = 'https://github.com/bettersandeep/redstring/blob/main/data/findings/spelling-bridges.md';
+/** Hand-checked precision sample from data/findings/spelling-bridges.md, used when the bundle meta does not carry it. */
+const PRECISION_SAMPLE = { same: 46, judged: 50 };
+/** The strongest real bridge: QUANTOCK LIMITED, Panama Papers 10076801 and Pandora Papers 240024102. */
+const DEMO_BRIDGE = { a: '10076801', b: '240024102' };
+
+/** "Pandora Papers - Alemán, Cordero, ..." reads as "Pandora Papers". */
+const leakName = (src: string): string => src.split(' - ')[0];
 
 interface Freeze {
   id: string | null;
@@ -233,6 +261,8 @@ export function App() {
   const [patternRows, setPatternRows] = useState<PatternRow[] | null>(null);
 
   const [candidates, setCandidates] = useState<DuplicateCandidate[]>([]);
+  /** Bridge Atlas: full-graph spelling bridges from `meta.bridges`, keyed by `a|b` in the Merger. */
+  const [bridges, setBridges] = useState<Bridge[]>([]);
   const [evasion, setEvasion] = useState<EvasionState>(NO_EVASION);
   const [evasionMatrix, setEvasionMatrix] = useState<EvasionResult[]>([]);
   const [tightened, setTightened] = useState<boolean>(false);
@@ -250,7 +280,7 @@ export function App() {
   const bootRef = useRef<Promise<void>>(Promise.resolve());
 
   const meta = DATASETS.find((d) => d.key === dataset);
-  const hasFlow = dataset !== 'icij' && !(dataset === 'case' && caseSource?.bundle.kind === 'icij');
+  const hasFlow = dataset !== 'icij' && dataset !== 'atlas' && !(dataset === 'case' && caseSource?.bundle.kind === 'icij');
   /** A case without per-edge time (`meta.has_timestamps: false`) turns off time sliders, time signals and the Film Reel. */
   const timed = caseMeta?.has_timestamps !== false;
   const hasAmounts = hasFlow;
@@ -258,8 +288,8 @@ export function App() {
   const feedbackCount = Object.keys(feedback).length;
 
   // Scripted beats call into the newest render, never a stale closure.
-  const latest = useRef({ candidates, evasion, tightened });
-  latest.current = { candidates, evasion, tightened };
+  const latest = useRef({ candidates, bridges, evasion, tightened });
+  latest.current = { candidates, bridges, evasion, tightened };
 
   function closeGuide() {
     localStorage.setItem('redstring-guide-seen', '1');
@@ -317,6 +347,8 @@ export function App() {
     setLastRun(null);
     setCustomCypher('');
     setPlanted(new Set());
+    setBridges([]);
+    latest.current.bridges = [];
     setAgentJudgments([]);
     setNodeJudgments([]);
     setCiteNote(null);
@@ -341,7 +373,7 @@ export function App() {
     } else {
       const d = DATASETS.find((x) => x.key === key);
       const bundle: any = caseFile ? caseFile.bundle.data : await (await fetch(`data/${d!.file}`)).json();
-      const kind = key === 'icij' || caseFile?.bundle.kind === 'icij' ? 'icij' : 'mule';
+      const kind = key === 'icij' || key === 'atlas' || caseFile?.bundle.kind === 'icij' ? 'icij' : 'mule';
       setCaseMeta(bundle.meta ?? { title: `Case file: ${caseFile?.name}` });
       // One OPFS store per built-in dataset and bundle version. Opened case files and CSVs stay in memory.
       ws = await engine.open(d ? `rs-${d.key}-${storeTag(bundle.meta?.generated_at ?? bundle.meta?.case_id)}` : null, Boolean(opts.clear));
@@ -352,8 +384,14 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
       } else {
         setLoadStats(await engine.importBundle(kind, bundle));
       }
+      const atlas = (bundle.meta?.bridges ?? []) as Bridge[];
+      setBridges(key === 'atlas' ? atlas : []);
+      latest.current.bridges = key === 'atlas' ? atlas : [];
       cands =
-        kind === 'icij'
+        key === 'atlas'
+          ? // The Bridge Atlas lists the full-graph bridges, not fuzzy pairs found inside the capped bundle.
+            atlas.map((b) => ({ id: `${b.a}|${b.b}`, aId: b.a, aName: b.a_name, bId: b.b, bName: b.b_name, reason: b.reason, merged: false }))
+          : kind === 'icij'
           ? computeNameCandidates((bundle.nodes as any[]).filter((n) => n.label === 'Officer' || n.label === 'Entity').map((n) => ({ id: n.id, name: n.name })))
           : // Simulated holder names collide by chance, so identical twins are never merge candidates here.
             computeNameCandidates((bundle.accounts as any[]).map((a) => ({ id: a.id, name: a.holder_name })), false);
@@ -362,8 +400,11 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
 
     if (ws.restored) {
       const st = await engine.workspaceState();
-      const merged = new Set(st.merges.flatMap(([a, b]) => [`${a}|${b}`, `${b}|${a}`]));
-      cands = cands.map((c) => (merged.has(`${c.aId}|${c.bId}`) ? { ...c, merged: true } : c));
+      const merged = new Map(st.merges.flatMap((m) => [[`${m.aId}|${m.bId}`, m], [`${m.bId}|${m.aId}`, m]] as const));
+      cands = cands.map((c) => {
+        const m = merged.get(`${c.aId}|${c.bId}`);
+        return m ? { ...c, merged: true, unlock: m.unlock } : c;
+      });
       setFeedback(Object.fromEntries(st.feedback));
       setEvasion(st.evasion);
       latest.current.evasion = st.evasion;
@@ -813,39 +854,60 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     });
 
   const runIcijDemo = () =>
-    runDemo('Real data: ICIJ merge', 4, async (say, dwell) => {
-      say(1, 'Loading 640 real ICIJ Offshore Leaks nodes into Relate, inside this browser tab.');
-      if (dataset !== 'icij' || workspace === null) await switchDataset('icij');
+    runDemo('Real data: one spelling bridge', 6, async (say, dwell) => {
+      say(1, 'Loading the Bridge Atlas: top spelling bridges found in the full 2,016,521-node Offshore Leaks graph.');
+      if (dataset !== 'atlas' || workspace === null) await switchDataset('atlas');
       setSideTab('explore');
-      const cand = latest.current.candidates.find((c) => c.aId === BIGLAND.a && c.bId === BIGLAND.b);
-      if (!cand) throw new Error('the Merger has no BIGLAND pair in this dataset');
-      // Show the honest "before": undo a merge this workspace already holds; it is merged again in beat 3.
+      const cands = latest.current.candidates;
+      const cand = cands.find((c) => c.aId === DEMO_BRIDGE.a && c.bId === DEMO_BRIDGE.b) ?? cands[0];
+      const br = latest.current.bridges.find((x) => x.a === cand?.aId && x.b === cand?.bId);
+      if (!cand || !br) throw new Error('the Bridge Atlas has no bridges');
+      // Show the honest "before": undo a merge this workspace already holds; it is merged again in beat 4.
       if (cand.merged) await handleToggleMerge(cand);
-      setPathFrom(BIGLAND.a);
-      setPathTo(BIGLAND.b);
-      const before = await handleTracePath(BIGLAND.a, BIGLAND.b);
-      if (before.length === 0) await showView({ focus: [BIGLAND.a, BIGLAND.b], flagged: [BIGLAND.a, BIGLAND.b], path: [] });
-      say(
-        2,
-        before.length === 0
-          ? `Trace ${cand.aName} to ${cand.bName}: no connection within 6 hops. Two separate networks.`
-          : `Trace ${cand.aName} to ${cand.bName}: already ${before.length - 1} hop${before.length === 2 ? '' : 's'} apart.`,
-      );
+      const [srcA, srcB] = [leakName(br.a_source), leakName(br.b_source)];
+      // Each record with its direct links: readable at 1280x720, and the counts below are exactly what the board shows.
+      const [islA, islB] = await Promise.all([engine.reachIds(br.a, 1), engine.reachIds(br.b, 1)]);
+      const islands = [br.a, br.b];
+      await showView({ focus: islands, flagged: [br.a, br.b], path: [] });
+      say(2, `${br.a_name} is filed twice: a ${srcA} island of ${islA.length} records and a ${srcB} island of ${islB.length} records, with no link between them.`);
       await dwell(DEMO_BEAT_MS + 600);
-      setSideTab('merger');
-      say(3, 'The names differ by one swapped letter. Merge writes one reversible [:SAME_AS] edge and a (:Judgment).');
-      await dwell(1200);
-      document.querySelector(`[data-cand="${cand.id}"]`)?.scrollIntoView({ block: 'center' });
-      const unlock = await handleToggleMerge({ ...cand, merged: false });
-      const gained = unlock ? unlock.reachAAfter - unlock.reachABefore + (unlock.reachBAfter - unlock.reachBBefore) : 0;
-      say(3, `Merged. ${gained > 0 ? `+${gained} newly bridged nodes within 3 hops.` : 'No new reach within 3 hops.'}`);
-      await dwell(DEMO_BEAT_MS);
-      setSideTab('explore');
-      const after = await handleTracePath(BIGLAND.a, BIGLAND.b);
+
+      setPathFrom(br.a);
+      setPathTo(br.b);
+      const before = await handleTracePath(br.a, br.b);
+      if (before.length === 0) await showView({ focus: islands, flagged: [br.a, br.b], path: [] });
       say(
-        4,
+        3,
+        before.length === 0
+          ? `Trace ${br.a} to ${br.b}: no path within 6 hops. ICIJ links neither record. Evidence: ${br.evidence.join('; ')}.`
+          : `Trace ${br.a} to ${br.b}: already ${before.length - 1} hops apart.`,
+      );
+      await dwell(DEMO_BEAT_MS + 1400);
+
+      setSideTab('merger');
+      document.querySelector(`[data-cand="${cand.id}"]`)?.scrollIntoView({ block: 'center' });
+      const [preA, preB] = await Promise.all([engine.reachIds(br.a, 3), engine.reachIds(br.b, 3)]);
+      const unlock = await handleToggleMerge({ ...cand, merged: false });
+      say(4, 'Merge writes one reversible [:SAME_AS] edge and an auditable (:Judgment). Nothing else changes.');
+      await dwell(DEMO_BEAT_MS);
+
+      const [postA, postB] = await Promise.all([engine.reachIds(br.a, 3), engine.reachIds(br.b, 3)]);
+      const fresh = Array.from(new Set([...postA.filter((x) => !preA.includes(x)), ...postB.filter((x) => !preB.includes(x))]));
+      await showView({ focus: islands, flagged: fresh, path: [br.a, br.b] });
+      const gained = unlock ? unlock.reachAAfter - unlock.reachABefore + (unlock.reachBAfter - unlock.reachBBefore) : fresh.length;
+      say(
+        5,
+        `+${gained} nodes now connected within 3 hops (in red). In the full graph the ${srcA} record reaches ${br.reach_before.a.toLocaleString('en-US')} → ${br.reach_after.a.toLocaleString('en-US')} nodes.`,
+      );
+      await dwell(DEMO_BEAT_MS + 1000);
+
+      setSideTab('explore');
+      const after = await handleTracePath(br.a, br.b);
+      if (after.length > 0) await showView({ focus: islands, flagged: after, path: after });
+      say(
+        6,
         after.length > 0
-          ? `Trace again: connected in ${after.length - 1} hop${after.length === 2 ? '' : 's'}. Real records, one reversible edge.`
+          ? `Trace again: connected in ${after.length - 1} hop${after.length === 2 ? '' : 's'}. A candidate spelling twin with evidence, not a proven identity.`
           : 'Trace again: still no connection.',
       );
     });
@@ -1359,6 +1421,20 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                   reversible <span className="mono">[:SAME_AS]</span> edge and a <span className="mono">(:Judgment)</span> audit node,
                   so disconnected islands snap together.
                 </p>
+                {dataset === 'atlas' && (
+                  <p className="note">
+                    Full Offshore Leaks graph: <span className="mono">{Number(caseMeta?.full_graph?.nodes ?? 2016521).toLocaleString('en-US')}</span> nodes,{' '}
+                    <span className="mono">{Number(caseMeta?.counts?.tiers?.strong ?? 749).toLocaleString('en-US')}</span> strong-evidence bridges; a hand check found{' '}
+                    <span className="mono">
+                      {caseMeta?.precision_sample?.same ?? PRECISION_SAMPLE.same} of {caseMeta?.precision_sample?.judged ?? PRECISION_SAMPLE.judged}
+                    </span>{' '}
+                    likely the same party. Each bridge is a candidate, not a proven identity.{' '}
+                    <a className="text-link" href={FINDINGS_URL} target="_blank" rel="noopener">
+                      Method and sample
+                    </a>
+                    .
+                  </p>
+                )}
                 {dataset === 'ibm' && (
                   <p className="note">
                     IBM AMLworld has no names. Every holder name here is generated, so these pairs show how a merge works, not a
@@ -1382,6 +1458,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                           {(planted.has(c.aId) || planted.has(c.bId)) && <PlantedTag />}
                         </div>
                         <div className="note">{c.reason}</div>
+                        {bridges.length > 0 && <BridgeFacts b={bridges.find((x) => x.a === c.aId && x.b === c.bId)} />}
                         {c.merged && c.unlock && <UnlockBadge unlock={c.unlock} />}
                         <div>
                           <button className={`btn ${c.merged ? 'btn-quiet' : ''}`} onClick={() => handleToggleMerge(c)}>
@@ -2085,7 +2162,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
               </button>
               <button className="guide-run" onClick={() => void runIcijDemo()}>
                 <span className="guide-run-title">Real data: ICIJ merge</span>
-                <span className="guide-run-sub">Two spellings of one offshore officer: no path. One [:SAME_AS] merge: 1 hop.</span>
+                <span className="guide-run-sub">QUANTOCK LIMITED sits in both the Panama Papers and the Pandora Papers, unlinked. One [:SAME_AS] joins them.</span>
               </button>
             </div>
             <ol className="guide-steps">
@@ -2185,6 +2262,31 @@ function Figure({ value, label }: { value: React.ReactNode; label: string }) {
     <div className="figure">
       <div className="figure-val">{value}</div>
       <div className="figure-lbl">{label}</div>
+    </div>
+  );
+}
+
+/** Evidence, leaks, tier and full-graph reach of one Bridge Atlas pair. */
+function BridgeFacts({ b }: { b: Bridge | undefined }) {
+  if (!b) return null;
+  const fmt = (v: number) => v.toLocaleString('en-US');
+  return (
+    <div className="bridge-facts">
+      <div className="bridge-leaks">
+        <span className={`bridge-tier ${b.tier === 'strong' ? 'strong' : ''}`}>{b.tier.toUpperCase()}</span>
+        <span>
+          {leakName(b.a_source)} <span className="join">·</span> {leakName(b.b_source)}
+        </span>
+        {b.cross_leak && <span className="aside">cross-leak</span>}
+      </div>
+      <ul className="reason-list">
+        {b.evidence.map((e) => (
+          <li key={e}>{e}</li>
+        ))}
+      </ul>
+      <div className="mono bridge-reach">
+        Full graph, 3-hop reach: A {fmt(b.reach_before.a)}→{fmt(b.reach_after.a)} · B {fmt(b.reach_before.b)}→{fmt(b.reach_after.b)}
+      </div>
     </div>
   );
 }

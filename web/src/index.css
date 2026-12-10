@@ -1974,3 +1974,59 @@ button {
   font-family: var(--font-mono);
   font-size: 15px;
 }
+
+/* ---------- Bridge Atlas ---------- */
+.bridge-facts {
+  display: grid;
+  gap: 4px;
+}
+
+.bridge-leaks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ink);
+}
+
+.bridge-leaks .join {
+  color: var(--ink-3);
+}
+
+.bridge-leaks .aside {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--crimson);
+}
+
+.bridge-tier {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: var(--ink-2);
+}
+
+.bridge-tier.strong {
+  color: var(--forest);
+  font-weight: 600;
+}
+
+.bridge-reach {
+  font-size: 10.5px;
+  color: var(--ink-2);
+}
+
+.text-link {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-underline-offset: 3px;
+}
+
+.text-link:hover {
+  color: var(--crimson);
+  text-decoration-color: var(--crimson);
+}

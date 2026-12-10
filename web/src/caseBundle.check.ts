@@ -26,7 +26,7 @@ assert.equal(fulltextQuery('bigland~'), 'bigland~', 'Lucene syntax passes throug
 initSync({ module: readFileSync('node_modules/@relate/relate-wasm/relate_bg.wasm') });
 const engine = new RedStringEngine();
 const read = (f: string) => parseCaseBundle(readFileSync(f, 'utf8'));
-const files = ['../data/cases/blind_case.json', ...['mule', 'paysim', 'icij', 'agent_roundtrip'].map((f) => `public/data/${f}_case.json`)];
+const files = ['../data/cases/blind_case.json', ...['mule', 'paysim', 'icij', 'agent_roundtrip'].map((f) => `public/data/${f}_case.json`), 'public/data/bridge_atlas.json'];
 for (const f of files) {
   const b = read(f);
   await engine.initFresh();
@@ -54,8 +54,26 @@ const cand = computeNameCandidates(icij.data.nodes.map((n) => ({ id: String(n.id
   (c) => c.aId === '12175695' && c.bId === '12175731',
 )!;
 assert.ok(cand, 'the Merger offers the BIGLAND pair');
-engine.merge(cand);
+const merged = engine.merge(cand);
 assert.equal(engine.shortestPath('12175695', '12175731').ids.length, 2);
+assert.deepEqual(engine.workspaceState().merges.find((m) => m.aId === '12175695')?.unlock, merged.unlock, 'a restored merge keeps its measured reach');
+
+// Bridge Atlas guided demo: QUANTOCK LIMITED, Panama Papers vs Pandora Papers, no path until one [:SAME_AS].
+await engine.initFresh();
+const atlas = read('public/data/bridge_atlas.json');
+engine.importBundle('icij', atlas.data);
+const bridge = (atlas.data.meta?.bridges as Array<{ a: string; b: string; a_name: string; b_name: string; reason: string; bundle_reach_before: { a: number; b: number }; bundle_reach_after: { a: number; b: number } }>).find(
+  (b) => b.a === '10076801' && b.b === '240024102',
+)!;
+assert.ok(bridge, 'QUANTOCK bridge is in the atlas');
+assert.equal(engine.shortestPath(bridge.a, bridge.b).ids.length, 0, 'no path before the merge');
+const q = engine.merge({ id: 'q', aId: bridge.a, aName: bridge.a_name, bId: bridge.b, bName: bridge.b_name, reason: bridge.reason, merged: false });
+assert.equal(engine.shortestPath(bridge.a, bridge.b).ids.length, 2, '1 hop after the merge');
+assert.deepEqual(
+  [q.unlock.reachABefore, q.unlock.reachAAfter, q.unlock.reachBBefore, q.unlock.reachBAfter],
+  [bridge.bundle_reach_before.a, bridge.bundle_reach_after.a, bridge.bundle_reach_before.b, bridge.bundle_reach_after.b],
+  'the Merger measures the same bundle reach the atlas recorded',
+);
 
 // Judgments round trip: analyst + agent work survives Export Case -> Open Case.
 await engine.initFresh();

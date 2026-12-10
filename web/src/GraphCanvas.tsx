@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import cytoscape, { type Core } from 'cytoscape';
 import type { GraphEdge, GraphNode } from './relateEngine';
 
@@ -75,9 +75,69 @@ function baseLook(n: GraphNode): NodeLook {
 
 const HALO_TYPES = new Set(['Account', 'Entity', 'Officer']);
 
+/** Never zoom past this when framing: a small frame at max zoom blows labels up to poster size. */
+const MAX_FRAME_ZOOM = 1.2;
+const FRAME_PAD = 36;
+
+/**
+ * Push apart nodes whose glyph + label boxes overlap, along the axis of least overlap.
+ * ponytail: O(n^2) per pass, fine for the board's <= ~300 nodes; use a grid index beyond that.
+ */
+function declutter(cy: Core) {
+  const ns = cy.nodes().filter((n) => Boolean(n.data('label')) || n.data('nodeType') === 'Judgment').toArray() as cytoscape.NodeSingular[];
+  for (let pass = 0; pass < 80; pass++) {
+    let moved = false;
+    const boxes = ns.map((n) => n.boundingBox({ includeLabels: true, includeOverlays: false } as any));
+    for (let i = 0; i < ns.length; i++) {
+      for (let j = i + 1; j < ns.length; j++) {
+        const a = boxes[i];
+        const b = boxes[j];
+        const ox = Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1) + 6;
+        const oy = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1) + 4;
+        if (ox <= 0 || oy <= 0) continue;
+        const [pa, pb] = [ns[i].position(), ns[j].position()];
+        const horizontal = ox < oy;
+        const sign = (horizontal ? pb.x - pa.x : pb.y - pa.y) >= 0 ? 1 : -1;
+        const d = (horizontal ? ox : oy) / 2;
+        const shift = horizontal ? { x: sign * d, y: 0 } : { x: 0, y: sign * d };
+        ns[i].position({ x: pa.x - shift.x, y: pa.y - shift.y });
+        ns[j].position({ x: pb.x + shift.x, y: pb.y + shift.y });
+        for (const [k, p] of [[i, -1], [j, 1]] as const) {
+          boxes[k] = { ...boxes[k], x1: boxes[k].x1 + p * shift.x, x2: boxes[k].x2 + p * shift.x, y1: boxes[k].y1 + p * shift.y, y2: boxes[k].y2 + p * shift.y };
+        }
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+}
+
+/** Fit `eles` into the board minus the caption card on top and the legend at the bottom. */
+function frame(cy: Core, eles: cytoscape.Collection, inset: { top: number; bottom: number }, animate: boolean) {
+  if (eles.empty()) return;
+  const bb = eles.boundingBox();
+  const w = cy.width();
+  const h = Math.max(cy.height() - inset.top - inset.bottom, 80);
+  const zoom = Math.min(MAX_FRAME_ZOOM, (w - 2 * FRAME_PAD) / Math.max(bb.w, 1), (h - 2 * FRAME_PAD) / Math.max(bb.h, 1));
+  const pan = { x: w / 2 - (bb.x1 + bb.w / 2) * zoom, y: inset.top + h / 2 - (bb.y1 + bb.h / 2) * zoom };
+  cy.stop();
+  if (animate) cy.animate({ zoom, pan }, { duration: 350 });
+  else cy.viewport({ zoom, pan });
+}
+
 export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelectNode, showTimelapse, emptyText, walkPath, walkAlts, overlay }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cyRef = useRef<Core | null>(null);
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const legendRef = useRef<HTMLDivElement | null>(null);
+  const insetRef = useRef({ top: 0, bottom: 0 });
+  /** What the camera frames: everything, or the walk once one is drawn. */
+  const frameSel = useRef('*');
+  const measureInset = () => {
+    const card = overlayRef.current?.firstElementChild as HTMLElement | null;
+    const legend = legendRef.current;
+    return { top: card ? card.offsetTop + card.offsetHeight + 8 : 0, bottom: legend ? legend.offsetHeight + 18 : 0 };
+  };
   const [hover, setHover] = useState<Hover | null>(null);
   // Index into `steps`; null = full graph (timelapse off).
   const [step, setStep] = useState<number | null>(null);
@@ -111,7 +171,7 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
           source: e.source,
           target: e.target,
           // The dashed crimson stroke and the legend already say "red string"; text on it only collides.
-          label: e.isRedString || e.type === 'DECIDED' ? '' : e.label || '',
+          label: e.type === 'SAME_AS' ? 'SAME_AS' : e.isRedString || e.type === 'DECIDED' ? '' : e.label || '',
           // A traced path stays ink-black end to end, even through a frozen node.
           lineColor: e.highlighted ? '#141615' : e.severed ? '#B9B2A4' : e.isRedString ? '#B8291E' : e.cutOff ? STEEL : '#8C8577',
           lineStyle: !e.highlighted && (e.severed || e.isRedString) ? 'dashed' : 'solid',
@@ -120,6 +180,8 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
           opacity: e.cutOff && !e.highlighted ? 0.7 : 1,
           ts: e.ts ?? null,
         },
+        // An identity merge is the claim on the board: always crimson, thick, cased and named.
+        classes: e.type === 'SAME_AS' ? 'same-as' : '',
       })),
     ];
 
@@ -198,6 +260,23 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
           } as any,
         },
         {
+          selector: 'edge.same-as',
+          style: {
+            'line-color': '#B8291E',
+            'target-arrow-color': '#B8291E',
+            'target-arrow-shape': 'none',
+            'line-style': 'solid',
+            width: 4,
+            'line-outline-width': 1.5,
+            'line-outline-color': '#FBF9F4',
+            color: '#B8291E',
+            'font-weight': 700,
+            'font-size': '10px',
+            'z-index': 20,
+            opacity: 1,
+          } as any,
+        },
+        {
           selector: '.walk-dim',
           style: { opacity: 0.18 } as any,
         },
@@ -255,20 +334,20 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
         animate: false,
         nodeDimensionsIncludeLabels: true,
         nodeOverlap: 12,
-        gravity: 0.5,
+        gravity: 0.6,
         numIter: 2500,
-        nodeRepulsion: () => 6000,
-        idealEdgeLength: () => 85,
-        componentSpacing: 90,
-        padding: 48,
-      },
+        nodeRepulsion: () => 5000,
+        idealEdgeLength: () => 70,
+        componentSpacing: 60,
+        fit: false,
+      } as any,
     });
 
-    // Small graphs would otherwise fit at max zoom and blow labels up past body-text size.
-    if (cy.zoom() > 1.2) {
-      cy.zoom(1.2);
-      cy.center();
-    }
+    // Labels sit below their nodes, so the force layout alone lets long names collide.
+    declutter(cy);
+    frameSel.current = '*';
+    insetRef.current = measureInset();
+    frame(cy, cy.elements(), insetRef.current, false);
 
     cy.on('tap', 'node', (evt) => {
       const raw = evt.target.data('raw') as GraphNode;
@@ -335,7 +414,10 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
     const path = walkPath ?? [];
     cy.batch(() => {
       cy.elements().removeClass('walk-node walk-head walk-alt walk-edge walk-dim');
-      if (path.length === 0) return;
+      if (path.length === 0) {
+        frameSel.current = '*';
+        return;
+      }
       path.forEach((id) => cy.getElementById(id).addClass('walk-node'));
       cy.getElementById(path[path.length - 1]).addClass('walk-head');
       (walkAlts ?? []).forEach((id) => {
@@ -351,17 +433,23 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
       // Fade everything off the walk so the path reads even through a dense hub.
       cy.elements().not('.walk-node, .walk-alt, .walk-edge').addClass('walk-dim');
     });
-    // Camera follows the cursor: frame the walked path and the branches inspected at its head.
+    // Camera follows the cursor: frame the walked path and the branches inspected at its head, below the caption card.
     if (path.length >= 2) {
-      // Fit, but never past 1.2x: a 1-hop frame at max zoom blows labels up to poster size.
-      const bb = cy.$('.walk-node, .walk-alt, .walk-edge').boundingBox();
-      const pad = 90;
-      const zoom = Math.min(1.2, (cy.width() - 2 * pad) / Math.max(bb.w, 1), (cy.height() - 2 * pad) / Math.max(bb.h, 1));
-      const pan = { x: cy.width() / 2 - (bb.x1 + bb.w / 2) * zoom, y: cy.height() / 2 - (bb.y1 + bb.h / 2) * zoom };
-      cy.stop();
-      cy.animate({ zoom, pan }, { duration: 350 });
+      frameSel.current = '.walk-node, .walk-alt, .walk-edge';
+      frame(cy, cy.$(frameSel.current), insetRef.current, true);
     }
   }, [walkKey, nodes, edges]);
+
+  // A caption card appearing, growing or closing moves the frame so it never covers framed nodes.
+  useLayoutEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    const next = measureInset();
+    const prev = insetRef.current;
+    if (Math.abs(next.top - prev.top) < 8 && Math.abs(next.bottom - prev.bottom) < 8) return;
+    insetRef.current = next;
+    frame(cy, cy.$(frameSel.current), next, true);
+  });
 
   useEffect(() => {
     if (!playing) return;
@@ -441,9 +529,9 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
       <div className="canvas-wrap">
         <div ref={containerRef} className="cy-container" />
         {nodes.length === 0 && emptyText && <div className="empty-canvas">{emptyText}</div>}
-        {overlay}
+        <div ref={overlayRef}>{overlay}</div>
         <div className="canvas-controls">
-          <button onClick={() => cyRef.current?.fit(undefined, 48)} title="Fit graph" aria-label="Fit graph">
+          <button onClick={() => cyRef.current && frame(cyRef.current, cyRef.current.elements(), insetRef.current, true)} title="Fit graph" aria-label="Fit graph">
             ⤢
           </button>
           <button onClick={() => zoomBy(1.25)} title="Zoom in" aria-label="Zoom in">
@@ -460,7 +548,7 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
             <div className="mono node-tooltip-id">{hover.node.id}</div>
           </div>
         )}
-        <div className="legend-float">
+        <div className="legend-float" ref={legendRef}>
           {/* Only what the board can show right now. */}
           {nodes.some((n) => n.type === 'Account') && <span className="legend-item"><span className="legend-glyph ring" />Account</span>}
           {nodes.some((n) => n.type === 'Officer') && <span className="legend-item"><span className="legend-glyph officer" />Officer</span>}

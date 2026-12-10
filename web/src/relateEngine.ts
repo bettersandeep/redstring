@@ -8,7 +8,7 @@ interface Envelope {
   elapsed_ms?: number;
 }
 
-export type DatasetKey = 'ibm' | 'paysim' | 'icij' | 'custom' | 'case';
+export type DatasetKey = 'ibm' | 'paysim' | 'icij' | 'atlas' | 'custom' | 'case';
 
 export interface QueryRun {
   label: string;
@@ -304,7 +304,8 @@ export interface Workspace {
 }
 
 export interface WorkspaceState {
-  merges: Array<[string, string]>;
+  /** Every [:SAME_AS]; `unlock` is the reach the Merger measured when it wrote the edge. */
+  merges: Array<{ aId: string; bId: string; unlock?: MergeUnlock }>;
   feedback: Array<[string, FeedbackStatus]>;
   frozen: string | null;
   evasion: Record<EvasionMutation, boolean>;
@@ -418,7 +419,8 @@ export class RedStringEngine {
     const row = this.run(
       'Workspace Restore',
       `OPTIONAL MATCH (a)-[:SAME_AS]->(b)
-WITH collect(DISTINCT [a.id, b.id]) AS merges
+OPTIONAL MATCH (mj:Judgment {id: 'MERGE-' + a.id + '-' + b.id})
+WITH collect(DISTINCT [a.id, b.id, mj.reach_a_before, mj.reach_a_after, mj.reach_b_before, mj.reach_b_after]) AS merges
 OPTIONAL MATCH (f:Judgment {actor: 'analyst-feedback'})-[:DECIDED]->(fa)
 WITH merges, collect(DISTINCT [fa.id, f.status]) AS feedback
 OPTIONAL MATCH (z:Judgment {actor: 'analyst-freeze'})-[:DECIDED]->(za)
@@ -430,8 +432,15 @@ RETURN merges, feedback, frozen,
   EXISTS { MATCH (:Device {id: 'DEV-BURNER-99'}) } AS burnerDevice`,
     ).rows[0] ?? {};
     const pairs = (v: unknown) => ((v as unknown[][] | null) ?? []).filter((p) => p[0] != null).map((p) => [String(p[0]), String(p[1])] as [string, string]);
+    const merges = ((row.merges as unknown[][] | null) ?? [])
+      .filter((p) => p[0] != null)
+      .map((p) => ({
+        aId: String(p[0]),
+        bId: String(p[1]),
+        unlock: p[2] == null ? undefined : { reachABefore: num(p[2]), reachAAfter: num(p[3]), reachBBefore: num(p[4]), reachBAfter: num(p[5]) },
+      }));
     return {
-      merges: pairs(row.merges),
+      merges,
       feedback: pairs(row.feedback) as Array<[string, FeedbackStatus]>,
       frozen: row.frozen == null ? null : String(row.frozen),
       evasion: {
@@ -659,7 +668,7 @@ RETURN merges, feedback, frozen,
     return { a: num(row.reach_a), b: num(row.reach_b) };
   }
 
-  /** Write [:SAME_AS] + (:Judgment), measuring bounded reach before and after. */
+  /** Write [:SAME_AS] + (:Judgment), measuring bounded reach before and after; the judgment keeps the measurement. */
   merge(c: DuplicateCandidate): { run: QueryRun; unlock: MergeUnlock } {
     const before = this.reach(c.aId, c.bId);
     const run = this.run(
@@ -672,6 +681,12 @@ RETURN a.id AS a_id, b.id AS b_id`,
       { aId: c.aId, bId: c.bId, reason: c.reason, now: new Date().toISOString() },
     );
     const after = this.reach(c.aId, c.bId);
+    this.run(
+      'Record Merge Reach',
+      `MATCH (j:Judgment {id: 'MERGE-' + $aId + '-' + $bId})
+SET j.reach_a_before = $ab, j.reach_a_after = $aa, j.reach_b_before = $bb, j.reach_b_after = $ba`,
+      { aId: c.aId, bId: c.bId, ab: before.a, aa: after.a, bb: before.b, ba: after.b },
+    );
     this.lastRun = run;
     return {
       run,
@@ -949,6 +964,19 @@ RETURN t.tx_id AS tx_id, a.id AS from_id, b.id AS to_id, t.amount AS amount, t.c
 RETURN a.id AS a, type(r) AS rel, x.id AS x ORDER BY a, rel, x`).map((r) => [String(r.a), String(r.rel), String(r.x)]),
       judgments,
     };
+  }
+
+  /** Ids within `hops` (1-3) of a node, audit nodes excluded, the node itself included. */
+  reachIds(id: string, hops = 3): string[] {
+    const h = Math.min(3, Math.max(1, Math.round(hops)));
+    const run = this.run(
+      `Reach ≤ ${h} Hops`,
+      `MATCH (a {id: $id}) OPTIONAL MATCH (a)-[*1..${h}]-(n) WHERE NOT n:Judgment
+RETURN a.id AS self, collect(DISTINCT n.id) AS ids`,
+      { id },
+    );
+    const row = run.rows[0];
+    return row ? [String(row.self), ...((row.ids as unknown[] | null) ?? []).map(String).filter((x) => x !== String(row.self))] : [];
   }
 
   /** Every 1-hop neighbor id of a node, any relationship type, audit nodes excluded. */
