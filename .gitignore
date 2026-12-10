@@ -24,6 +24,6 @@ __pycache__/
 
 # Markdown stays local, except these
 *.md
-!README.md
+!/README.md
 !skills/redstring-investigator/SKILL.md
 !data/cases/sar-vault/**/*.md
