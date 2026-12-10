@@ -1594,3 +1594,158 @@ button {
     padding-left: 18px;
   }
 }
+
+/* ---------- Graph-walking cursor ---------- */
+.btn-ink {
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.btn-ink:hover:not(:disabled) {
+  background: var(--crimson);
+  border-color: var(--crimson);
+}
+
+.walk {
+  border-left: 2px solid var(--crimson);
+  padding-left: 18px;
+}
+
+.walk-transport {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 0;
+  border-top: 1px solid var(--ink);
+  border-bottom: 1px solid var(--rule);
+}
+
+.walk-transport .tl-controls {
+  margin-left: -7px;
+}
+
+.walk-ledger {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.walk-hop {
+  padding: 9px 0;
+  border-top: 1px solid var(--rule-soft);
+  transition: opacity 0.15s ease;
+}
+
+.walk-hop:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.walk-hop.dim {
+  opacity: 0.32;
+}
+
+.walk-hop-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.walk-hop.current .row-rank {
+  color: var(--crimson);
+  font-weight: 600;
+}
+
+.walk-leg {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.walk-edge-facts {
+  margin: 3px 0 0 24px;
+  white-space: normal;
+}
+
+.walk-reasons {
+  margin: 4px 0 0 24px;
+  font-size: 11px;
+}
+
+.walk-reasons li {
+  padding: 2px 0;
+  border-top: none;
+}
+
+.walk-branches {
+  margin: 6px 0 0 24px;
+}
+
+.walk-branches summary {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-2);
+  cursor: pointer;
+  list-style: none;
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-underline-offset: 3px;
+}
+
+.walk-branches summary::-webkit-details-marker {
+  display: none;
+}
+
+.walk-branches summary:hover {
+  color: var(--crimson);
+  text-decoration-color: var(--crimson);
+}
+
+.walk-branches[open] summary {
+  margin-bottom: 4px;
+}
+
+/* Branch rows run edge-to-edge inside the indented ledger: cancel .list's section bleed. */
+.walk-branches .list {
+  margin: 0;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.walk-branches .list-row {
+  padding: 6px 4px 6px 8px;
+}
+
+.walk-branches .row-title {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.row-num.muted {
+  color: var(--ink-3);
+}
+
+.walk-stop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ink);
+}
+
+.walk-stop-code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.walk-summary {
+  margin-top: 6px;
+}

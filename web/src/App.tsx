@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   generateSampleCsv,
   guessMapping,
@@ -28,6 +28,7 @@ import {
   type PatternRow,
   type QueryRun,
   type TxRow,
+  type WalkResult,
 } from './relateEngine';
 
 type SideTab = 'explore' | 'merger' | 'evasion' | 'pipeline';
@@ -73,6 +74,18 @@ const DEFAULT_PARAMS: PatternParams & { minScore: number } = {
   loopWindowMin: 240,
   minScore: 35,
 };
+const WALK_HOPS = 5;
+const WALK_STEP_MS = 900;
+
+/** Hops that actually moved the cursor; only the final step can have no chosen edge. */
+const walkedHops = (w: WalkResult): number => w.steps.filter((s) => s.chosen).length;
+
+/** Ordered board ids for the first `hops` hops, with the shared device / IP of each bridge leg in between. */
+const walkPathIds = (w: WalkResult, hops: number): string[] => [
+  w.seedId,
+  ...w.steps.slice(0, hops).flatMap((s) => (s.chosen ? (s.chosen.via ? [s.chosen.via, s.chosen.toId] : [s.chosen.toId]) : [])),
+];
+
 const RING_IDS = ['MULE-V01', 'MULE-V02', 'MULE-HUB1', 'MULE-L2A', 'MULE-L2B', 'MULE-GHOST', 'MULE-L3', 'MULE-CASH'];
 
 const SLIDERS: Record<FinderMode, Array<{ key: keyof typeof DEFAULT_PARAMS; label: string; min: number; max: number; step: number; unit: string }>> = {
@@ -144,6 +157,10 @@ export function App() {
   const [feedback, setFeedback] = useState<Record<string, FeedbackStatus>>({});
   const [feedbackNote, setFeedbackNote] = useState<string | null>(null);
   const [riskRows, setRiskRows] = useState<AccountRiskRow[]>([]);
+  const [walk, setWalk] = useState<WalkResult | null>(null);
+  const [walkHop, setWalkHop] = useState(0);
+  const [walkPlaying, setWalkPlaying] = useState(false);
+  const [walkNote, setWalkNote] = useState<string | null>(null);
 
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<NodeHit[]>([]);
@@ -205,6 +222,7 @@ export function App() {
     setFeedback({});
     setFeedbackNote(null);
     setRiskRows([]);
+    setWalk(null);
     setHits([]);
     setQuery('');
     setPathFrom('');
@@ -349,6 +367,7 @@ export function App() {
 
   /** Put one node at the center of a fresh canvas and open its dossier. */
   function focusNode(hit: { id: string; label: string; type: string; groundTruth: boolean }) {
+    setWalk(null);
     showView({ focus: [hit.id], flagged: [hit.id], path: [] });
     handleSelectNode({ id: hit.id, label: hit.label.slice(0, 22), fullLabel: hit.label, type: hit.type, flagged: true, groundTruth: hit.groundTruth });
   }
@@ -384,6 +403,7 @@ export function App() {
       return;
     }
     setPathMsg(`Connected in ${ids.length - 1} hop${ids.length === 2 ? '' : 's'}: ${ids.join(' → ')}`);
+    setWalk(null);
     showView({ focus: ids, flagged: ids, path: ids });
     setSelectedNode(null);
     setFreezeMetrics(null);
@@ -405,6 +425,7 @@ export function App() {
     }
     setPatternRows(rows);
     if (rows.length === 0) return; // keep the current board instead of blanking it
+    setWalk(null);
     const top = rows.slice(0, 10).map((r) => r.id);
     showView({ focus: top, flagged: top, path: [] });
     setSelectedNode(null);
@@ -426,6 +447,62 @@ export function App() {
     if (engine.lastRun) record(engine.lastRun);
     const gained = showView({ ...v, focus: Array.from(new Set([...v.focus, ...added])) }) - graphNodes.length;
     setFeedbackNote(gained > 0 ? `+${gained} node${gained === 1 ? '' : 's'} on the board. Click one to keep walking.` : 'No new nodes. Every link of this node is already on the board.');
+  }
+
+  function handleAutoWalk() {
+    const engine = engineRef.current;
+    if (!engine || !selectedNode) return;
+    let w: WalkResult;
+    try {
+      w = engine.runGraphWalk(selectedNode.id, WALK_HOPS);
+    } catch (err) {
+      setFeedbackNote(`Walk failed: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    if (engine.lastRun) record(engine.lastRun);
+    // Board = the whole walk plus every bridged device / IP, laid out once; stepping only restyles it.
+    const vias = w.steps.flatMap((s) => s.alternatives.flatMap((a) => (a.via ? [a.via] : [])));
+    showView({ focus: Array.from(new Set([...walkPathIds(w, WALK_HOPS), ...vias])), flagged: [w.seedId], path: [] });
+    setWalk(w);
+    setWalkHop(walkedHops(w));
+    setWalkPlaying(false);
+    setWalkNote(null);
+    setFeedbackNote(null);
+  }
+
+  function handleWalkPlay() {
+    if (!walk) return;
+    if (walkPlaying) return setWalkPlaying(false);
+    if (walkHop >= walkedHops(walk)) setWalkHop(0);
+    setWalkPlaying(true);
+  }
+
+  useEffect(() => {
+    if (!walkPlaying || !walk) return;
+    if (walkHop >= walkedHops(walk)) {
+      setWalkPlaying(false);
+      return;
+    }
+    const t = window.setTimeout(() => setWalkHop((h) => h + 1), WALK_STEP_MS);
+    return () => window.clearTimeout(t);
+  }, [walkPlaying, walkHop, walk]);
+
+  function handleSelectBranch(id: string) {
+    const node = graphNodes.find((n) => n.id === id);
+    if (node) handleSelectNode(node);
+    else focusNode({ id, label: id, type: walk?.mode === 'transaction' ? 'Account' : 'Node', groundTruth: false });
+  }
+
+  function handleStampWalk() {
+    const engine = engineRef.current;
+    if (!engine || !walk) return;
+    try {
+      const run = engine.stampWalkJudgment(walk);
+      record(run);
+      setWalkNote(`(:Judgment {id: '${String(run.rows[0]?.judgment_id)}'})-[:DECIDED]->(${walk.seedId}) written to RelateDB. See Cypher X-Ray.`);
+    } catch (err) {
+      setWalkNote(`Stamp failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   function handleToggleFreeze() {
@@ -481,6 +558,7 @@ export function App() {
       unlock = undefined;
     }
     setCandidates((prev) => prev.map((c) => (c.id === cand.id ? { ...c, merged: !c.merged, unlock } : c)));
+    setWalk(null);
     showView({ focus: [cand.aId, cand.bId], flagged: [cand.aId, cand.bId], path: [] });
   }
 
@@ -530,6 +608,7 @@ export function App() {
     const [label, cypher] = MUTATIONS[key];
     record(engine.run(label, cypher));
     setEvasionMatrix(engine.evaluateEvasion(tightened));
+    setWalk(null);
     showView({ focus: RING_IDS, flagged: RING_IDS, path: [] });
   }
 
@@ -641,6 +720,13 @@ export function App() {
   const selectedFeedback = selectedNode ? feedback[selectedNode.id] : undefined;
   const canAct = selectedNode !== null && selectedNode.type !== 'Judgment';
   const gtCount = patternRows?.filter((r) => r.groundTruth).length ?? 0;
+  const walkTotal = walk ? walkedHops(walk) : 0;
+  const walkPath = useMemo(() => (walk ? walkPathIds(walk, walkHop) : []), [walk, walkHop]);
+  const walkAlts = useMemo(
+    () => (walk && walkHop > 0 ? walk.steps[walkHop - 1].alternatives.map((a) => a.toId) : []),
+    [walk, walkHop],
+  );
+  const walkStop = walk?.steps[walk.steps.length - 1]?.stopReason ?? null;
 
   return (
     <div className="app-shell">
@@ -1131,6 +1217,8 @@ export function App() {
             selectedId={selectedNode?.id || null}
             onSelectNode={handleSelectNode}
             showTimelapse={hasFlow}
+            walkPath={walkPath}
+            walkAlts={walkAlts}
             emptyText={
               loadingMsg
                 ? ''
@@ -1224,6 +1312,9 @@ export function App() {
                     <button className="btn btn-block btn-primary" onClick={handleExpand}>
                       Expand +1 Hop
                     </button>
+                    <button className="btn btn-block btn-ink" onClick={handleAutoWalk}>
+                      Auto-Walk Ring ({WALK_HOPS} hops)
+                    </button>
                     <button className="btn btn-block" onClick={handleToggleFreeze}>
                       {frozenId === selectedNode.id ? 'Unfreeze Node' : 'Freeze / Cut Node'}
                     </button>
@@ -1245,6 +1336,117 @@ export function App() {
                     </div>
                   </div>
                   {feedbackNote && <div className="callout">{feedbackNote}</div>}
+                </section>
+              )}
+
+              {walk && (
+                <section className="section walk">
+                  <div className="section-label">
+                    Graph-Walking Cursor <span className="aside">{walk.totalElapsedMs} ms</span>
+                  </div>
+                  <div className="row-sub">
+                    Seed {walk.seedId} · {walk.mode} rules
+                  </div>
+                  <div className="walk-transport">
+                    <span className="tl-controls">
+                      <button
+                        className="tl-btn"
+                        disabled={walkTotal === 0}
+                        onClick={() => {
+                          setWalkPlaying(false);
+                          setWalkHop((h) => (h >= walkTotal ? 1 : h + 1));
+                        }}
+                      >
+                        STEP
+                      </button>
+                      <button className="tl-btn" disabled={walkTotal === 0} onClick={handleWalkPlay}>
+                        {walkPlaying ? 'PAUSE' : 'PLAY'}
+                      </button>
+                      <button
+                        className="tl-btn"
+                        disabled={walkHop === 0}
+                        onClick={() => {
+                          setWalkPlaying(false);
+                          setWalkHop(0);
+                        }}
+                      >
+                        RESET
+                      </button>
+                    </span>
+                    <span className="meta">
+                      Hop <strong>{walkHop}</strong> / {walkTotal}
+                    </span>
+                  </div>
+
+                  <ol className="walk-ledger" aria-label="Transparent hop ledger">
+                    {walk.steps.map((s) => {
+                      const c = s.chosen;
+                      const shown = c ? s.hop <= walkHop : walkHop >= walkTotal;
+                      return (
+                        <li key={s.hop} className={`walk-hop ${shown ? '' : 'dim'} ${c && s.hop === walkHop ? 'current' : ''}`}>
+                          <div className="walk-hop-head">
+                            <span className="row-rank">{String(s.hop).padStart(2, '0')}</span>
+                            <span className="walk-leg">
+                              {s.fromId} → {c ? c.toId : 'no onward hop'}
+                            </span>
+                            {c && <span className="row-num">+{c.score}</span>}
+                          </div>
+                          {c && (
+                            <div className="row-sub walk-edge-facts">
+                              :{c.edgeType}
+                              {c.amount !== undefined && c.edgeType === 'SENT' ? ` · $${c.amount.toLocaleString('en-US')}` : ''}
+                              {c.tsStr ? ` · ${c.tsStr}` : ''}
+                              {c.toLabel !== c.toId ? ` · ${c.toLabel}` : ''}
+                            </div>
+                          )}
+                          {c && (
+                            <ul className="reason-list walk-reasons">
+                              {c.reasons.map((r) => (
+                                <li key={r}>{r}</li>
+                              ))}
+                            </ul>
+                          )}
+                          {s.alternatives.length > 0 && (
+                            <details className="walk-branches">
+                              <summary>Other branches inspected ({s.alternatives.length})</summary>
+                              <div className="list">
+                                {s.alternatives.map((a) => (
+                                  <button
+                                    key={a.toId}
+                                    className={`list-row ${selectedNode.id === a.toId ? 'active' : ''}`}
+                                    onClick={() => handleSelectBranch(a.toId)}
+                                  >
+                                    <span className="row-main">
+                                      <span className="row-title">{a.toId}</span>
+                                      <span className={`row-reasons ${a.skippedReason ? 't-crimson' : ''}`}>
+                                        {a.skippedReason ? `Skipped: ${a.skippedReason}` : a.reasons.join(' · ')}
+                                      </span>
+                                    </span>
+                                    <span className={`row-num ${a.skippedReason ? 'muted' : ''}`}>+{a.score}</span>
+                                  </button>
+                                ))}
+                              </div>
+                            </details>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ol>
+
+                  <div className="walk-stop">
+                    <span className="section-label">Stop Reason</span>
+                    <span className={`walk-stop-code ${walkStop === 'REACHED_CASHOUT_SINK' || walkStop === 'CYCLE_CLOSED' ? 't-crimson' : ''}`}>
+                      {walkStop}
+                    </span>
+                  </div>
+                  <div>
+                    <div className="section-label">Walk Summary</div>
+                    <p className="prose walk-summary">{walk.summary}</p>
+                  </div>
+                  <button className="btn btn-block" onClick={handleStampWalk}>
+                    Stamp Walk as (:Judgment)
+                  </button>
+                  {walkNote && <div className="callout forest">{walkNote}</div>}
                 </section>
               )}
 

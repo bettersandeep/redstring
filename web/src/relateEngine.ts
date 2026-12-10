@@ -167,6 +167,92 @@ export interface TxRow {
   payment_format?: string;
 }
 
+export interface WalkCandidate {
+  toId: string;
+  toLabel: string;
+  edgeType: string;
+  score: number;
+  reasons: string[];
+  amount?: number;
+  ts?: number;
+  tsStr?: string;
+  dwellSec?: number;
+  retentionPct?: number;
+  skippedReason?: string;
+  /** Shared :Device / :IPSubnet the cursor walked through on a red-string bridge hop. */
+  via?: string;
+}
+
+export interface WalkStep {
+  hop: number;
+  fromId: string;
+  fromLabel: string;
+  chosen: WalkCandidate | null;
+  alternatives: WalkCandidate[];
+  stopReason: string | null;
+  cypher: string;
+  elapsedMs: number;
+}
+
+export interface WalkResult {
+  seedId: string;
+  seedLabel: string;
+  mode: 'transaction' | 'ownership';
+  steps: WalkStep[];
+  visitedIds: string[];
+  summary: string;
+  totalElapsedMs: number;
+}
+
+/** Outgoing money from the cursor. */
+const WALK_SENT_CYPHER = `MATCH (a {id: $cur})-[t:SENT]->(b)
+RETURN b.id AS id, t.amount AS amount, t.currency AS cur, t.ts AS ts, t.ts_str AS ts_str, t.payment_format AS fmt
+ORDER BY ts LIMIT 300`;
+
+/** Red-string bridges: a shared device / IP subnet, or an analyst [:SAME_AS] merge. */
+const WALK_BRIDGE_CYPHER = `MATCH (a {id: $cur})-[:USED_DEVICE|LOGGED_IN_FROM]->(x)<-[:USED_DEVICE|LOGGED_IN_FROM]-(b)
+WHERE b.id <> a.id
+RETURN b.id AS id, labels(x)[0] AS kind, x.id AS via
+UNION
+MATCH (a {id: $cur})-[:SAME_AS]-(b)
+RETURN b.id AS id, 'SAME_AS' AS kind, null AS via`;
+
+/** Degree + analyst whitelist for every candidate target. */
+const WALK_STATS_CYPHER = `UNWIND $ids AS bid
+MATCH (b {id: bid})
+OPTIONAL MATCH (b)-[o:SENT]->()
+WITH b, count(o) AS out_deg
+OPTIONAL MATCH (b)<-[i:SENT]-()
+WITH b, out_deg, count(i) AS in_deg
+OPTIONAL MATCH (j:Judgment {status: 'WHITELISTED_BENIGN'})-[:DECIDED]->(b)
+RETURN b.id AS id, coalesce(b.holder_name, b.name, b.id) AS label, out_deg, in_deg, count(j) > 0 AS benign`;
+
+/** Every ownership / officer / intermediary link from the cursor, with degree and jurisdictions. */
+const WALK_OWNERSHIP_CYPHER = `MATCH (a {id: $cur})-[r]-(b) WHERE NOT b:Judgment
+OPTIONAL MATCH (b)--(n) WHERE NOT n:Judgment
+WITH a, r, b, count(DISTINCT n) AS deg
+OPTIONAL MATCH (j:Judgment {status: 'WHITELISTED_BENIGN'})-[:DECIDED]->(b)
+RETURN b.id AS id, coalesce(b.name, b.holder_name, b.id) AS label, type(r) AS rel,
+       coalesce(a.jurisdiction, '') AS ja, coalesce(b.jurisdiction, '') AS jb, deg, count(j) > 0 AS benign
+LIMIT 300`;
+
+const CASHOUT_FORMATS = new Set(['CASH_OUT', 'Crypto-Ramp']);
+
+const STOP_TEXT: Record<string, string> = {
+  CYCLE_CLOSED: 'the money returned to an account already on the walk',
+  REACHED_CASHOUT_SINK: 'the money reached a cash-out sink',
+  STOPPED_AT_SUPERNODE_OR_BENIGN: 'every onward branch is a supernode, whitelisted benign, or already walked',
+  NO_FORWARD_EDGES: 'no scoring onward link exists',
+  MAX_HOPS_REACHED: 'the hop budget is used up',
+};
+
+const fmtAmt = (v: number): string => `$${Math.round(v).toLocaleString('en-US')}`;
+const fmtDwell = (sec: number): string => (sec < 3600 ? `${Math.round(sec / 60)}m` : `${(sec / 3600).toFixed(1)}h`);
+
+/** Highest score first; ties go to the earliest transfer, then the id. */
+const byScore = (x: WalkCandidate, y: WalkCandidate): number =>
+  y.score - x.score || (x.ts ?? Infinity) - (y.ts ?? Infinity) || x.toId.localeCompare(y.toId);
+
 const REACH_CYPHER = `MATCH (a {id: $aId})
 OPTIONAL MATCH (a)-[*1..3]-(n) WHERE NOT n:Judgment
 WITH count(DISTINCT n) AS reach_a
@@ -649,6 +735,273 @@ ORDER BY loops DESC, a.id LIMIT 25`;
       }),
     };
   }
+
+  /**
+   * Graph-walking cursor: from a seed, follow the single most suspicious real edge per hop,
+   * queried live from RelateDB. Every score is a named rule; runner-up branches are kept for the analyst.
+   */
+  runGraphWalk(seedId: string, maxHops = 5, maxDegree = 200): WalkResult {
+    const t0 = performance.now();
+    const probe = this.run('Graph-Walking Cursor: Mode', `MATCH ()-[t:SENT]->() WITH t LIMIT 1 RETURN count(t) AS n`);
+    const mode: WalkResult['mode'] = num(probe.rows[0]?.n) > 0 ? 'transaction' : 'ownership';
+    const seedRow = this.run(
+      'Graph-Walking Cursor: Seed',
+      `MATCH (a {id: $id}) RETURN coalesce(a.holder_name, a.name, a.id) AS label LIMIT 1`,
+      { id: seedId },
+    ).rows[0];
+    const seedLabel = String(seedRow?.label ?? seedId);
+
+    const labels = new Map<string, string>([[seedId, seedLabel]]);
+    const visited = [seedId];
+    const steps: WalkStep[] = [];
+    let current = seedId;
+    let tIn: number | undefined;
+    let amtIn: number | undefined;
+
+    for (let hop = 1; hop <= maxHops; hop++) {
+      const runs: QueryRun[] = [];
+      const q = (label: string, cypher: string, params: Record<string, unknown>) => {
+        const r = this.run(label, cypher, params);
+        if (r.error) throw new Error(`${label}: ${r.error}`);
+        runs.push(r);
+        return r.rows;
+      };
+      const candidates =
+        mode === 'transaction'
+          ? this.walkTransactionHop(q, current, visited, maxDegree, tIn, amtIn, hop >= 2 && steps.every((st) => st.chosen?.edgeType === 'SENT'))
+          : this.walkOwnershipHop(q, current, visited, maxDegree);
+      candidates.forEach((c) => labels.set(c.toId, c.toLabel));
+
+      const live = candidates.filter((c) => !c.skippedReason && c.score > 0).sort(byScore);
+      const chosen = live[0] ?? null;
+      // Backtracks to accounts already walked are noise for the analyst; real skips (supernode, benign, backward) stay visible.
+      const alternatives = [...live.slice(1, 4), ...candidates.filter((c) => c.skippedReason && c.skippedReason !== 'Already on this walk')].slice(0, 6);
+      let stopReason: string | null = null;
+      if (!chosen) {
+        stopReason = candidates.some((c) => c.skippedReason?.startsWith('Supernode'))
+          ? 'STOPPED_AT_SUPERNODE_OR_BENIGN'
+          : 'NO_FORWARD_EDGES';
+      } else if (chosen.reasons.some((r) => r.includes('cycle closed'))) {
+        stopReason = 'CYCLE_CLOSED';
+      } else if (chosen.sink) {
+        stopReason = 'REACHED_CASHOUT_SINK';
+        chosen.reasons.push(`stop: ${chosen.toId} ${chosen.sink}`);
+      } else if (hop === maxHops) {
+        stopReason = 'MAX_HOPS_REACHED';
+      }
+
+      steps.push({
+        hop,
+        fromId: current,
+        fromLabel: labels.get(current) ?? current,
+        chosen: chosen && stripSink(chosen),
+        alternatives: alternatives.map(stripSink),
+        stopReason,
+        cypher: runs.map((r) => `// ${r.label}\n${r.cypher}`).join('\n\n'),
+        elapsedMs: Number(runs.reduce((s, r) => s + r.elapsedMs, 0).toFixed(2)),
+      });
+      if (!chosen || stopReason) break;
+      if (!visited.includes(chosen.toId)) visited.push(chosen.toId);
+      current = chosen.toId;
+      if (chosen.ts !== undefined) tIn = chosen.ts;
+      // A bridge hop moves no money, so the next hop has no inflow to measure dwell / retention against.
+      amtIn = chosen.edgeType === 'SENT' ? chosen.amount : undefined;
+    }
+
+    const totalElapsedMs = Number((performance.now() - t0).toFixed(1));
+    const walk: WalkResult = { seedId, seedLabel, mode, steps, visitedIds: visited, summary: '', totalElapsedMs };
+    walk.summary = summarizeWalk(walk);
+    const first = steps[0];
+    const walkedCount = steps.filter((s) => s.chosen).length;
+    this.lastRun = {
+      label: `Graph-Walking Cursor (${walkedCount} hop${walkedCount === 1 ? '' : 's'})`,
+      cypher: first?.cypher ?? '',
+      elapsedMs: totalElapsedMs,
+      rows: steps.map((s) => ({
+        hop: s.hop,
+        from: s.fromId,
+        to: s.chosen?.toId ?? null,
+        score: s.chosen?.score ?? null,
+        reasons: s.chosen?.reasons ?? [],
+        branches_inspected: s.alternatives.length,
+        stop: s.stopReason,
+      })),
+      error: null,
+    };
+    return walk;
+  }
+
+  private walkTransactionHop(
+    q: HopQuery,
+    current: string,
+    visited: string[],
+    maxDegree: number,
+    tIn: number | undefined,
+    amtIn: number | undefined,
+    /** A loop only counts when it is 2+ hops long and every hop so far moved money. */
+    canCloseCycle: boolean,
+  ): Sink[] {
+    const sent = q('Walk: Outgoing :SENT', WALK_SENT_CYPHER, { cur: current });
+    const bridges = q('Walk: Red-String Bridges', WALK_BRIDGE_CYPHER, { cur: current }).filter((b) => String(b.id) !== current);
+    const ids = Array.from(new Set([...sent, ...bridges].map((r) => String(r.id))));
+    if (ids.length === 0) return [];
+    const stats = new Map(q('Walk: Target Degree + Whitelist', WALK_STATS_CYPHER, { ids }).map((r) => [String(r.id), r]));
+
+    const best = new Map<string, Sink>();
+    for (const e of sent) {
+      const id = String(e.id);
+      // Elliptic publishes no amounts; its slice stores a 1.0 placeholder tagged BTC-FLOW. Never cite it as money.
+      const amount = e.amount == null || e.cur === 'BTC-FLOW' ? undefined : num(e.amount);
+      const ts = e.ts == null ? undefined : num(e.ts);
+      const c: Sink = { toId: id, toLabel: id, edgeType: 'SENT', score: 0, reasons: [], amount, ts };
+      if (e.ts_str != null) c.tsStr = String(e.ts_str);
+      const forward = tIn === undefined || (ts !== undefined && ts >= tIn);
+      if (forward) {
+        c.score += 40;
+        c.reasons.push('+40 forward-in-time');
+      }
+      if (tIn !== undefined && ts !== undefined && ts >= tIn) {
+        c.dwellSec = ts - tIn;
+        const ratio = amtIn && amount !== undefined ? amount / amtIn : undefined;
+        if (ratio !== undefined) c.retentionPct = Math.round(ratio * 100);
+        if (c.dwellSec <= 3600 && ratio !== undefined && ratio >= 0.5 && ratio <= 1.05) {
+          c.score += 30;
+          c.reasons.push(`+30 fast dwell ${fmtDwell(c.dwellSec)} (<60m), ${c.retentionPct}% retained`);
+        }
+      }
+      if (visited.includes(id)) {
+        if (forward && canCloseCycle) {
+          c.score += 45;
+          c.reasons.push(`+45 cycle closed back to ${id}`);
+        } else {
+          c.skippedReason = 'Already on this walk';
+        }
+      }
+      if (!forward && !c.skippedReason) c.skippedReason = 'Backward in time';
+      c.sink = CASHOUT_FORMATS.has(String(e.fmt ?? '')) ? `received a ${String(e.fmt)} transfer` : undefined;
+      const prev = best.get(id);
+      if (!prev || byScore(c, prev) < 0 || (prev.skippedReason && !c.skippedReason)) best.set(id, c);
+    }
+
+    for (const b of bridges) {
+      const id = String(b.id);
+      const kind = String(b.kind);
+      const via = b.via == null ? undefined : String(b.via);
+      const reason = `+35 red-string bridge (${kind === 'SAME_AS' ? '[:SAME_AS]' : `shared :${kind} ${via}`})`;
+      const c = best.get(id);
+      if (c?.reasons.some((r) => r.startsWith('+35'))) continue;
+      if (visited.includes(id)) {
+        if (!c) best.set(id, { toId: id, toLabel: id, edgeType: kind === 'SAME_AS' ? 'SAME_AS' : kind, score: 35, reasons: [reason], via, skippedReason: 'Already on this walk' });
+        continue;
+      }
+      if (c) {
+        c.score += 35;
+        c.reasons.push(reason);
+        if (c.skippedReason === 'Backward in time') delete c.skippedReason;
+      } else {
+        best.set(id, { toId: id, toLabel: id, edgeType: kind === 'SAME_AS' ? 'SAME_AS' : `SHARED_${kind.toUpperCase()}`, score: 35, reasons: [reason], via });
+      }
+    }
+
+    for (const c of best.values()) {
+      const s = stats.get(c.toId);
+      c.toLabel = String(s?.label ?? c.toId);
+      const outDeg = num(s?.out_deg);
+      const degree = outDeg + num(s?.in_deg);
+      if (degree > maxDegree || s?.benign === true) {
+        c.skippedReason = `Supernode / benign whitelist (${s?.benign === true ? 'WHITELISTED_BENIGN' : `degree ${degree} > ${maxDegree}`})`;
+      }
+      // Only money can reach a cash-out sink; a device / [:SAME_AS] jump to a quiet account is not one.
+      if (outDeg === 0 && !c.sink && c.edgeType === 'SENT') c.sink = 'has 0 outgoing :SENT edges';
+    }
+    return Array.from(best.values());
+  }
+
+  private walkOwnershipHop(q: HopQuery, current: string, visited: string[], maxDegree: number): Sink[] {
+    const best = new Map<string, Sink>();
+    for (const r of q('Walk: Ownership Links', WALK_OWNERSHIP_CYPHER, { cur: current })) {
+      const id = String(r.id);
+      const rel = String(r.rel);
+      const deg = num(r.deg);
+      // ICIJ writes "Unknown" when the registry is blank; that is no jurisdiction, not a different one.
+      const [ja, jb] = [String(r.ja), String(r.jb)].map((j) => (/^unknown$/i.test(j.trim()) ? '' : j.trim()));
+      const c: Sink = { toId: id, toLabel: String(r.label), edgeType: rel, score: 0, reasons: [] };
+      if (rel === 'SAME_AS') {
+        c.score += 45;
+        c.reasons.push('+45 [:SAME_AS] identity bridge');
+      }
+      if (ja && jb && ja !== jb) {
+        c.score += 35;
+        c.reasons.push(`+35 cross-jurisdiction (${ja} → ${jb})`);
+      }
+      if (deg >= 2 && deg <= 50) {
+        c.score += 25;
+        c.reasons.push(`+25 connector (degree ${deg})`);
+      }
+      if (visited.includes(id)) c.skippedReason = 'Already on this walk';
+      else if (deg > maxDegree || r.benign === true) {
+        c.skippedReason = `Supernode / benign whitelist (${r.benign === true ? 'WHITELISTED_BENIGN' : `degree ${deg} > ${maxDegree}`})`;
+      }
+      const prev = best.get(id);
+      if (!prev || c.score > prev.score) best.set(id, c);
+    }
+    return Array.from(best.values());
+  }
+
+  /** Write the walk as an auditable (:Judgment)-[:DECIDED]->(seed). Re-stamping replaces the old one. */
+  stampWalkJudgment(walk: WalkResult): QueryRun {
+    const run = this.run(
+      'Stamp Walk (:Judgment)',
+      `MATCH (a {id: $seed}) WHERE NOT a:Judgment
+OPTIONAL MATCH (old:Judgment {id: 'WALK-' + $seed})
+DETACH DELETE old
+WITH DISTINCT a
+CREATE (j:Judgment {id: 'WALK-' + a.id, actor: 'graph-walking-cursor', status: 'WALK_RECORDED', hops: $hops, summary: $summary})-[:DECIDED]->(a)
+RETURN j.id AS judgment_id, j.actor AS actor, j.status AS status, j.hops AS hops, a.id AS seed_id`,
+      { seed: walk.seedId, hops: walk.steps.length, summary: walk.summary },
+    );
+    if (run.error) throw new Error(run.error);
+    return run;
+  }
+}
+
+type HopQuery = (label: string, cypher: string, params: Record<string, unknown>) => Array<Record<string, unknown>>;
+
+/** Candidate plus the internal cash-out flag; stripped before it leaves the engine. */
+type Sink = WalkCandidate & { sink?: string };
+
+const stripSink = ({ sink: _sink, ...c }: Sink): WalkCandidate => c;
+
+/** Plain-English walk summary built only from the step data, so every claim maps to a queried edge. */
+function summarizeWalk(w: WalkResult): string {
+  const walked = w.steps.filter((s) => s.chosen);
+  const last = w.steps[w.steps.length - 1];
+  const stop = last?.stopReason ?? 'NO_FORWARD_EDGES';
+  const inspected = w.steps.reduce((n, s) => n + s.alternatives.length, 0);
+  const skipped = w.steps.reduce((n, s) => n + s.alternatives.filter((a) => a.skippedReason?.startsWith('Supernode')).length, 0);
+  if (walked.length === 0) {
+    return `Walk from ${w.seedId} (${w.mode} rules) found no onward hop: stopped with ${stop} because ${STOP_TEXT[stop] ?? stop}.${
+      skipped ? ` ${skipped} branch${skipped === 1 ? ' was' : 'es were'} skipped as supernode or benign.` : ''
+    }`;
+  }
+  const legs = walked.map((s) => {
+    const c = s.chosen!;
+    const facts: string[] = [];
+    if (c.amount !== undefined && c.edgeType === 'SENT') facts.push(fmtAmt(c.amount));
+    if (c.dwellSec !== undefined && c.edgeType === 'SENT') facts.push(`${fmtDwell(c.dwellSec)} dwell`);
+    if (c.retentionPct !== undefined && c.retentionPct <= 105 && c.edgeType === 'SENT') facts.push(`${c.retentionPct}% retained`);
+    if (c.via) facts.push(`via ${c.via}`);
+    if (c.edgeType !== 'SENT' && !c.via) facts.push(`[:${c.edgeType}]`);
+    return `${c.toId}${facts.length ? ` (${facts.join(', ')})` : ''}`;
+  });
+  const end = walked[walked.length - 1].chosen!.toId;
+  const why =
+    stop === 'REACHED_CASHOUT_SINK'
+      ? walked[walked.length - 1].chosen!.reasons.find((r) => r.startsWith('stop: '))?.slice(6) ?? `${end} is a sink`
+      : stop === 'CYCLE_CLOSED'
+        ? `the flow returned to ${end}`
+        : STOP_TEXT[stop] ?? stop;
+  return `Walk from ${w.seedId} took ${walked.length} hop${walked.length === 1 ? '' : 's'} on ${w.mode} rules: ${w.seedId} → ${legs.join(' → ')}. Stopped with ${stop} because ${why}. ${inspected} other branch${inspected === 1 ? ' was' : 'es were'} inspected${skipped ? `, ${skipped} skipped as supernode or benign` : ''}.`;
 }
 
 const PASSTHROUGH_MATCH = `MATCH (v:Account)-[t1:SENT]->(m1:Account)-[t2:SENT]->(m2:Account)-[t3:SENT]->(c:Account)
