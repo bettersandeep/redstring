@@ -914,6 +914,7 @@ button {
 .legend-glyph.lg-judgment { width: 8px; height: 8px; background: var(--ink); }
 .legend-glyph.lg-agent { width: 9px; height: 9px; border: 2px solid var(--crimson); background: #FFFDF9; }
 .legend-glyph.lg-cut { border-radius: 50%; border: 1.5px solid var(--steel); background: #E4E9F6; }
+.legend-glyph.lg-same { width: 16px; height: 4px; background: var(--crimson); box-shadow: 0 0 0 1px #FBF9F4; }
 .legend-glyph.lg-walk { width: 16px; height: 0; border-top: 3px solid var(--crimson); }
 .legend-glyph.lg-branch { border-radius: 50%; border: 2px solid var(--ink); background: #FFFDF9; box-shadow: 0 0 0 3px rgba(20, 22, 21, 0.08); }
 

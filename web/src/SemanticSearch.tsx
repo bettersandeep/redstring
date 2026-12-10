@@ -63,7 +63,7 @@ export default function SemanticSearch({ engine, bundle, onShowOnBoard, limit = 
   return (
     <section className="section">
       <div className="section-label">
-        Semantic Search <span className="aside">meaning + words + links</span>
+        04 Semantic Search <span className="aside">meaning + words + links</span>
       </div>
       <form onSubmit={submit} style={{ display: 'flex', gap: 8 }}>
         <input

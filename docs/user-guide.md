@@ -60,7 +60,9 @@ On your first visit, the **Quick Guide** card opens.
 It has 3 ways in:
 
 - **Run the 60-second case** loads IBM AMLworld, applies the smurf split and the 45-min delay on the **Evasion** tab (both flat rules flip to MISSED, every graph check stays CAUGHT), selects `MULE-HUB1`, and plays **Auto-Walk** on the board hop by hop.
-- **Real data: ICIJ merge** loads ICIJ, traces `12175695` (BIGLAND ENTERPRISES INC.) to `12175731` (BIGLAND ENTREPRISES INC.) with no path, merges them with `[:SAME_AS]`, and traces again: 1 hop.
+- **Real data: ICIJ merge** loads the **ICIJ Bridge Atlas** and walks the strongest real bridge, QUANTOCK LIMITED (Panama Papers `10076801`, Pandora Papers `240024102`).
+  It shows both records as 2 separate islands, traces with no path, merges them with `[:SAME_AS]`, shows the nodes that are newly reachable within 3 hops in red with the measured count, and traces again: 1 hop.
+  The BIGLAND pair is still on the **Merger** tab of **ICIJ Offshore (Real Shells)**.
 - **Start investigating** closes the card and leaves an empty board.
 
 Each scripted step shows a short caption on the board. Click **Stop** to end the script, or **Close** to hide the last caption.
@@ -153,6 +155,7 @@ The **Dataset** picker has these choices:
 | **IBM AMLworld (Banks)** | One 24h window of the 4.15M-row IBM AMLworld `HI-Small` Parquet: 825 accounts and 855 payments, plus synthetic device and IP links and a planted mule ring (`MULE-*`). | Simulated benchmark with laundering labels. The device, IP, and name-variant links are synthetic. |
 | **PaySim (Mobile Money)** | A slice of the 6.36M-row PaySim log: 1,535 wallets and merchants and 1,092 transfers and cash-outs, built around 220 fraud transfers plus every real 2-hop chain that touches fraud. | Simulated from real mobile-money logs, with fraud labels. |
 | **ICIJ Offshore (Real Shells)** | 640 nodes (486 shell entities, 118 officers, 36 intermediaries) and 600 ownership links. | 100% real public records. No fraud labels. |
+| **ICIJ Bridge Atlas (full leak graph)** | The top 25 strong-evidence spelling bridges from the full 2,016,521-node Offshore Leaks graph, each side with a capped 2-hop neighbourhood (768 nodes). Its **Merger** tab lists these bridges with their evidence, source leaks, tier, and full-graph 3-hop reach before and after a merge. See `data/findings/spelling-bridges.md`. | 100% real public records. Each bridge is a candidate spelling twin, not a proven identity. |
 | **Load Your Own CSV…** | Opens the Column Mapper. See [section 13](#13-load-your-own-csv-column-mapper). | Your data, read only in this tab. |
 | **Open Case File (.json)…** | Opens a case bundle, for example one from `extract_case.py`, from **Export Case**, or from an AI agent. Its `judgments` become `(:Judgment)-[:DECIDED]->(target)` nodes. | Your file, read only in this tab. |
 | **Open Real Agent Session (Claude over MCP)** | The IBM case after a recorded session: an analyst's 2 judgments and the [:SAME_AS] merge, plus the judgment Claude wrote over Relate MCP, citing 11 nodes. Transcript: `docs/mcp-session.md`. | The ring is planted calibration data, and both the analyst and the agent say so. |
@@ -173,6 +176,13 @@ You can also type full-text syntax directly (`~`, `*`, `AND`).
 Up to 8 matches show with their relevance score; if the index finds nothing, a plain substring search runs instead.
 The **Cypher X-Ray** shows the query.
 Click a match to put that node alone at the center of the board and open its dossier.
+
+### 7.1b 04 Semantic Search
+
+On datasets whose bundle carries embeddings (IBM AMLworld, ICIJ, ICIJ Bridge Atlas), **04 Semantic Search** finds records by meaning, for example "nominee directors in the British Virgin Islands".
+The first search loads a 23 MB model from this site once; a progress line shows while it loads.
+One Relate query fuses the vector index, the full-text index and graph links; the **Cypher X-Ray** shows it.
+**Show on board** draws the result, its identical twins and its direct links.
 
 ### 7.2 02 Find Connection (Trace Path)
 
@@ -252,7 +262,8 @@ Use **Hubs** there.
 | White ring, blue dashed edge | Frozen node |
 | Blue-washed node, blue line | Cut off 1-3 hops downstream of the frozen node |
 | Ink-black line | A link on your traced path or between 2 flagged nodes. A traced path stays ink-black through a frozen node. |
-| Crimson line | Red string: shared device, shared IP, or a `SAME_AS` merge |
+| Dashed crimson line | Red string: shared device or shared IP |
+| Thick solid crimson line labelled `SAME_AS` | An identity merge (`[:SAME_AS]`), always drawn this way, even on a traced path |
 | Pale dashed line | A direct link of the frozen node |
 | Thick crimson line | The Auto-Walk path so far |
 | Solid ink ring with a soft halo | A branch Auto-Walk inspected but did not take |
@@ -539,6 +550,7 @@ On the **Evasion** tab, **Reset Clean Ring** does the same for IBM AMLworld.
 **Does a reload keep my work?**
 Yes, for the 3 built-in datasets.
 Each one runs in its own Relate store in the browser's private file system (OPFS), so a reload opens the saved store instead of importing the data again.
+A restored merge shows the bridged count the Merger measured when you merged.
 The **Overview** says **Workspace saved on this device**.
 If the browser cannot open OPFS, or the workspace is already open in another tab, the tab runs in memory and the **Overview** says so.
 CSV uploads and opened case files always run in memory; use **Export Case** to keep them.

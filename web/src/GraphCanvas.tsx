@@ -558,6 +558,7 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
           {nodes.some((n) => n.type === 'Judgment' && !n.agent) && <span className="legend-item"><span className="legend-glyph lg-judgment" />(:Judgment)</span>}
           {nodes.some((n) => n.agent) && <span className="legend-item"><span className="legend-glyph lg-agent" />Agent judgment</span>}
           <span className="legend-item"><span className="legend-glyph string" />Red string</span>
+          {edges.some((e) => e.type === 'SAME_AS') && <span className="legend-item"><span className="legend-glyph lg-same" />SAME_AS merge</span>}
           {nodes.some((n) => n.frozen) && <span className="legend-item"><span className="legend-glyph frozen" />Frozen</span>}
           {nodes.some((n) => n.cutOff) && <span className="legend-item"><span className="legend-glyph lg-cut" />Cut off</span>}
           {(walkPath ?? []).length > 0 && (

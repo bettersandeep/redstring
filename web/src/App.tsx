@@ -11,6 +11,8 @@ import { labelsCsv, parseCaseBundle, type CaseBundle } from './caseBundle';
 import { buildEvidenceCardSvg } from './evidenceCard';
 import { createEngineClient } from './engineClient';
 import { GraphCanvas } from './GraphCanvas';
+import SemanticSearch from './SemanticSearch';
+import type { SemanticBundle, SemanticHit } from './semantic';
 import {
   computeNameCandidates,
   isAgentActor,
@@ -223,6 +225,20 @@ export function App() {
   const [sideTab, setSideTab] = useState<SideTab>('explore');
   const [loadingMsg, setLoadingMsg] = useState<string>('Booting @relate/relate-wasm v1.6.0…');
   const [caseMeta, setCaseMeta] = useState<any>(null);
+  /** The loaded bundle, for Semantic Search (its `semantic` block holds the precomputed embeddings). */
+  const [semanticBundle, setSemanticBundle] = useState<SemanticBundle | null>(null);
+  /** The engine as Semantic Search sees it: every statement it runs lands in the Cypher X-Ray. */
+  const xrayEngine = useMemo(
+    () => ({
+      run: async (label: string, cypher: string, params?: Record<string, unknown>) => {
+        const r = await engine.run(label, cypher, params);
+        setLastRun(r);
+        setCustomCypher(r.cypher);
+        return r;
+      },
+    }),
+    [engine],
+  );
   const [loadStats, setLoadStats] = useState<{ loadMs: number; nodes: number; edges: number } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
@@ -347,6 +363,7 @@ export function App() {
     setLastRun(null);
     setCustomCypher('');
     setPlanted(new Set());
+    setSemanticBundle(null);
     setBridges([]);
     latest.current.bridges = [];
     setAgentJudgments([]);
@@ -375,6 +392,7 @@ export function App() {
       const bundle: any = caseFile ? caseFile.bundle.data : await (await fetch(`data/${d!.file}`)).json();
       const kind = key === 'icij' || key === 'atlas' || caseFile?.bundle.kind === 'icij' ? 'icij' : 'mule';
       setCaseMeta(bundle.meta ?? { title: `Case file: ${caseFile?.name}` });
+      setSemanticBundle(bundle.semantic?.items?.length ? bundle : null);
       // One OPFS store per built-in dataset and bundle version. Opened case files and CSVs stay in memory.
       ws = await engine.open(d ? `rs-${d.key}-${storeTag(bundle.meta?.generated_at ?? bundle.meta?.case_id)}` : null, Boolean(opts.clear));
       if (ws.restored) {
@@ -542,6 +560,13 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     setWalk(null);
     await showView({ focus: [hit.id], flagged: [hit.id], path: [] });
     await handleSelectNode({ id: hit.id, label: clip(hit.label), fullLabel: hit.label, type: hit.type, flagged: true, groundTruth: hit.groundTruth });
+  }
+
+  /** A semantic hit on the board: the node, its folded identical twins, and its 1-hop neighbours. */
+  async function showSemanticHit(h: SemanticHit) {
+    setWalk(null);
+    await showView({ focus: [h.id, ...h.twinIds, ...h.neighbours.map((n) => n.id)], flagged: [h.id, ...h.twinIds], path: [] });
+    await handleSelectNode({ id: h.id, label: clip(h.name), fullLabel: h.name, type: h.label, flagged: true });
   }
 
   /** Draw a judgment's cited node ids as a path on the board. */
@@ -885,6 +910,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
       await dwell(DEMO_BEAT_MS + 1400);
 
       setSideTab('merger');
+      await dwell(150); // let the Merger tab render before scrolling to the pair
       document.querySelector(`[data-cand="${cand.id}"]`)?.scrollIntoView({ block: 'center' });
       const [preA, preB] = await Promise.all([engine.reachIds(br.a, 3), engine.reachIds(br.b, 3)]);
       const unlock = await handleToggleMerge({ ...cand, merged: false });
@@ -1309,6 +1335,10 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                     </>
                   )}
                 </section>
+
+                {semanticBundle && (
+                  <SemanticSearch engine={workspace ? xrayEngine : null} bundle={semanticBundle} onShowOnBoard={(h) => void showSemanticHit(h)} limit={10} />
+                )}
 
                 <section className="section">
                   <div className="section-label">Source</div>
@@ -2173,7 +2203,8 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
               </li>
               <li>
                 <span>
-                  <strong>Find a start.</strong> Search a name or ID (fuzzy), or set thresholds in the <em>Pattern Finder</em>.
+                  <strong>Find a start.</strong> Search a name or ID (fuzzy), set thresholds in the <em>Pattern Finder</em>, or describe
+                  what you look for in <em>Semantic Search</em>.
                 </span>
               </li>
               <li>
