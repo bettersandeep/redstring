@@ -24,15 +24,10 @@ Licenses were checked on 2026-12-10 on the source pages listed below.
   These slices are shared under CC BY-SA 4.0.
   RedString changed the data as follows: it selected rows, mapped each `step` to an hourly timestamp from 2024-01-01, and added display names.
 
-## Elliptic Data Set
+## Elliptic Data Set (removed)
 
-- Source: [kaggle.com/datasets/ellipticco/elliptic-data-set](https://www.kaggle.com/datasets/ellipticco/elliptic-data-set), by Elliptic.
-- License: [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/) (Attribution-NonCommercial-NoDerivatives).
-- Attribution (requested by Elliptic): [1] Elliptic, www.elliptic.co. [2] M. Weber, G. Domeniconi, J. Chen, D. K. I. Weidele, C. Bellei, T. Robinson, C. E. Leiserson. "Anti-Money Laundering in Bitcoin: Experimenting with Graph Convolutional Networks for Financial Forensics". KDD Workshop on Anomaly Detection in Finance, 2019.
-- In this repo: `web/public/data/elliptic_case.json`, `data/cases/elliptic_case.rl`.
-  Use is non-commercial.
-- Terms to confirm: NoDerivatives may not allow sharing a subset with added display names and a placeholder amount.
-  Confirm with Elliptic, or remove these 2 files and rebuild them locally with `scripts/slice_open_datasets.py`.
+- RedString used a slice of the [Elliptic Data Set](https://www.kaggle.com/datasets/ellipticco/elliptic-data-set) in early versions.
+- Its license, [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/), does not allow sharing modified versions, so the slice was removed from the app and the repo.
 
 ## IBM Transactions for Anti Money Laundering (AMLworld)
 
