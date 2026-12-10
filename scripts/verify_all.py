@@ -72,6 +72,19 @@ ICIJ_QUERIES = {
         MATCH (o:Officer)-[:OFFICER_OF]->(e:Entity)<-[:INTERMEDIARY_OF]-(i:Intermediary)
         RETURN o.name AS officer, e.name AS entity, i.name AS intermediary LIMIT 10
     """,
+    # scripts/embed_case.py: n.emb + VECTOR index rs_vec, n.search_text + FULLTEXT index rs_text
+    "icij_vector_index": """
+        MATCH (s:Officer) WHERE s.emb IS NOT NULL WITH s LIMIT 1
+        CALL db.index.vector.queryNodes('rs_vec', 5, s.emb) YIELD node, score RETURN node.id AS id, score
+    """,
+    "icij_fulltext_index": "CALL db.index.fulltext.queryNodes('rs_text', 'nominees') YIELD node, score RETURN node.id AS id, score",
+}
+MULE_SEMANTIC_QUERIES = {
+    "mule_vector_index": """
+        MATCH (s:Device) WHERE s.emb IS NOT NULL WITH s LIMIT 1
+        CALL db.index.vector.queryNodes('rs_vec', 5, s.emb) YIELD node, score RETURN node.id AS id, score
+    """,
+    "mule_fulltext_index": "CALL db.index.fulltext.queryNodes('rs_text', 'rooted') YIELD node, score RETURN node.id AS id, score",
 }
 
 failures = []
@@ -187,6 +200,8 @@ def main():
         for name, q in DETECTORS.items():
             check(name, MULE_RL, q, ["--read-only"])
         mule_links = check("judgment_audit_trail", MULE_RL, MULE_JUDGMENT_Q, ["--read-only"])
+        for name, q in MULE_SEMANTIC_QUERIES.items():
+            check(name, MULE_RL, q, ["--read-only"])
 
     print(f"[2/7] {ICIJ_RL.relative_to(ROOT)}")
     if require_file(ICIJ_RL):
