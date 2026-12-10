@@ -1,9 +1,10 @@
 # RedString User Guide
 
-RedString helps you find money-mule rings and hidden offshore ownership.
+RedString is a graph investigator.
 It looks at the **links between accounts**, not at one account or one payment at a time.
-Everything runs inside your browser tab.
-No server, no login, no API key, and no data leaves your computer.
+You pick a dataset, then you search, trace, and expand the graph yourself.
+No detector runs until you ask for it.
+Everything runs inside your browser tab: no server, no login, no API key, and no data leaves your computer.
 
 > New here? Open the playable 2-minute explainer first: click **How It Works** in the app's top bar, or open [`how-redstring-works.html`](how-redstring-works.html) in your browser.
 
@@ -12,27 +13,36 @@ No server, no login, no API key, and no data leaves your computer.
 1. [Key words in plain English](#1-key-words-in-plain-english)
 2. [Start the app](#2-start-the-app)
 3. [The screen at a glance](#3-the-screen-at-a-glance)
-4. [Try this in 60 seconds: Case 1 (mule ring)](#4-try-this-in-60-seconds-case-1-mule-ring)
-5. [Try this in 60 seconds: Case 2 (offshore leaks)](#5-try-this-in-60-seconds-case-2-offshore-leaks)
-6. [Every feature, one by one](#6-every-feature-one-by-one)
-7. [Bring your own CSV](#7-bring-your-own-csv)
-8. [Command line (CLI)](#8-command-line-cli)
-9. [Connect an AI assistant (MCP)](#9-connect-an-ai-assistant-mcp)
-10. [FAQ](#10-faq)
+4. [Try this in 60 seconds: a bank mule ring](#4-try-this-in-60-seconds-a-bank-mule-ring)
+5. [Try this in 60 seconds: real offshore shells](#5-try-this-in-60-seconds-real-offshore-shells)
+6. [Top bar and datasets](#6-top-bar-and-datasets)
+7. [Explore tab](#7-explore-tab)
+8. [The board, Film Reel, and Cypher X-Ray](#8-the-board-film-reel-and-cypher-x-ray)
+9. [Right panel: dossier and actions](#9-right-panel-dossier-and-actions)
+10. [Merger tab](#10-merger-tab)
+11. [Evasion tab](#11-evasion-tab)
+12. [Pipeline tab](#12-pipeline-tab)
+13. [Load your own CSV (Column Mapper)](#13-load-your-own-csv-column-mapper)
+14. [Save your work: Seal Card and Export SAR](#14-save-your-work-seal-card-and-export-sar)
+15. [Command line (CLI)](#15-command-line-cli)
+16. [Connect an AI assistant (MCP)](#16-connect-an-ai-assistant-mcp)
+17. [FAQ](#17-faq)
 
 ## 1. Key words in plain English
 
 | Word | Meaning |
 |---|---|
-| **Mule** | A bank account that receives stolen money and passes it on, so the trail is hard to follow. |
-| **Mule hub** | One mule that collects money from many victims, then sends it on. |
-| **Cash-out** | The last account in the chain, where the criminals take the money out. |
-| **Smurfing** | Splitting one big payment into several small ones, so each one stays under a bank's alarm limit. |
-| **Flat rule** | A simple bank check that looks at one payment or one account, for example "flag any payment of $9,200 or more". |
-| **Graph** | A map of accounts (dots) and payments or shared devices (lines). |
-| **Red string** | A link that two accounts should not share, such as the same phone or the same IP address. |
-| **Lens** | A saved detective question that RedString asks the graph, for example "show me money that passes through 3 accounts in under 1 hour". |
-| **Cypher** | The query language that RedString uses to ask the graph questions. You do not need to know it. |
+| **Node** | A dot on the board: an account, a wallet, a Bitcoin transaction, a company, a person, or a device. |
+| **Link** | A line between 2 nodes: a payment, an ownership record, or a shared device. |
+| **Hop** | One step along a link. "3 hops away" means 3 links in a row. |
+| **Mule** | An account that receives stolen money and passes it on, so the trail is hard to follow. |
+| **Pass-through** | An account that sends on almost all the money it receives, usually fast. |
+| **Hub** | A node with many different counterparties. |
+| **Cycle** | Money that leaves an account and comes back to it through other accounts. |
+| **Smurfing** | Splitting one big payment into small ones, so each one stays under a bank's alarm limit. |
+| **Flat rule** | A simple check on one payment or one account, for example "flag any payment of $9,200 or more". |
+| **Red string** | A link that 2 records should not share: the same phone, the same IP, or a `SAME_AS` merge. |
+| **Cypher** | The query language RedString uses to ask the graph questions. You do not need to know it. |
 | **`.rl` file** | A RelateDB case file. The whole investigation is in one small file that you can copy and share. |
 | **SAR** | Suspicious Activity Report: the report an investigator sends to the authorities. |
 
@@ -44,245 +54,348 @@ npm install
 npm run dev
 ```
 
-Then open <http://127.0.0.1:5173/> (or <http://localhost:5173/>).
+Then open <http://localhost:5173/>.
 
 On your first visit, the **Start Here in 4 Clicks** card opens.
-Click **Got it, start investigating** (or press `Esc`) to close it.
-Click **Quick Guide** in the top bar to open it again.
+Click **Start investigating**, click **CLOSE ×**, or press `Esc` to close it.
+Click **Guide** in the top bar to open it again.
 
 ## 3. The screen at a glance
 
 ```
-+----------------------------------------------------------------------------------------------+
-| RedString | [Case 1: Fintech Mule Watchdog (IBM AML)] [Case 2: Real ICIJ Offshore Leaks]       |
-|           |     nodes · edges · ms | Quick Guide | How It Works | Export SAR (.md) | Seal Case Card (.svg) |
-+--------------------------+------------------------------------------+-----------------------+
-| Lenses | Evasion Lab |    | Film Reel  > >| reset  ---------o------   | Node Dossier &        |
-| Merger | Daily Cron       |                                          | Freeze Simulator      |
-|                          |            CORKBOARD (graph)              |                       |
-|  (tab content)           |                                          | Top 5 Keystone Mules  |
-|                          |------------------------------------------|                       |
-|                          | CYPHER 25 X-RAY   [Run Cypher]            | Case Overview         |
-+--------------------------+------------------------------------------+-----------------------+
++-----------------------------------------------------------------------------------------------+
+| RedString RELATE 1.6 | DATASET [IBM AMLworld (Banks) v] |  nodes · edges · ms                   |
+|                      |                                  |  How It Works  Guide  Seal Card  [Export SAR] |
++------------------------------+----------------------------------------------+-----------------+
+| Explore Merger Evasion Pipeline | Film Reel  PLAY STEP RESET  ----o----     | Dossier         |
+|                              |                                              |  Expand +1 Hop  |
+| 01 Search                    |                                              |  Freeze / Cut   |
+| 02 Find Connection           |              INVESTIGATION BOARD             |  Confirm  |     |
+| 03 Pattern Finder            |                                              |  Whitelist      |
+|   Pass-Through Hubs Cycles   |                                              | Auto Risk Score |
+|   Auto Risk  + sliders       |----------------------------------------------| Freeze Impact   |
+| Source                       | CYPHER X-RAY · Ready · 0 ms        Expand    | Overview        |
++------------------------------+----------------------------------------------+-----------------+
 ```
 
-- **Top bar:** pick a case, open help, and save your work.
-- **Left panel:** 4 tabs: **Lenses**, **Evasion Lab**, **Merger**, **Daily Cron**.
-- **Center:** the corkboard (graph), the **Film Reel** bar above it, and the **Cypher X-Ray** drawer below it.
-- **Right panel:** details about the account you clicked, the freeze simulator, and the best accounts to freeze.
+- **Top bar:** the **Dataset** picker, the load badge, help links, and the 2 save buttons.
+- **Left panel:** 4 tabs: **Explore**, **Merger**, **Evasion**, **Pipeline**.
+- **Center:** the investigation board, the **Film Reel** bar above it, and the **Cypher X-Ray** bar below it.
+- **Right panel:** the dossier of the node you clicked, its actions, and the case overview.
 
-On screens narrower than about 1440 px, the green "nodes · edges · ms" badge is hidden to keep the top bar on one line.
+The board starts empty.
+It fills only when you search, trace a path, or run the Pattern Finder.
 
-## 4. Try this in 60 seconds: Case 1 (mule ring)
+## 4. Try this in 60 seconds: a bank mule ring
 
-1. Click **Case 1: Fintech Mule Watchdog (IBM AML)** in the top bar.
-   Wait until the board shows a graph.
-2. On the **Lenses** tab, click **Rapid Pass-Through Chains**.
-   The accounts it finds turn red on the board.
-3. On the **Film Reel** bar, click **Play** (the triangle).
-   Each payment lights up in time order, and the readout shows how much money has moved.
-4. In the right panel, under **Top 5 Keystone Mules**, click **#1**.
-   The panel shows **Downstream accounts cut off**, **Direct transfers cut**, and **Volume halted**.
-5. Click **Simulate Freezing Account**.
-   The account turns blue and its payment lines turn gray and dashed.
-6. Click the **Evasion Lab** tab.
-   Click the 4 numbered tricks one after the other.
-   In the table, the **FLAT** rows change to **MISSED** while the **GRAPH** rows stay **CAUGHT**.
-7. Click **Tighten Cypher Rule** to patch the rules, then click **Reset Clean Ring** to start over.
-8. Click **Export SAR (.md)** to save your report.
+1. In the **Dataset** picker, keep **IBM AMLworld (Banks)**.
+   Wait until the badge shows `nodes · edges · ms` with a green dot.
+2. On the **Explore** tab, under **03 Pattern Finder**, click **Pass-Through**.
+   The query runs at once with the default sliders (**Min Pass-Through ≥ 75%**, **Max Hop Delay ≤ 60 min**).
+   The top matches and their neighbors appear on the board in crimson.
+   The first match is `MULE-HUB1` (97%, 8 relays), part of the planted synthetic calibration ring.
+3. Drag **Max Hop Delay** down to `≤ 15 min`.
+   The list and the board re-run by themselves.
+4. Click the first result in the list.
+   The right panel opens its dossier and the **Freeze Impact** numbers.
+5. Click **Expand +1 Hop** 2 or 3 times.
+   Each click adds that node's neighbors to the board.
+6. Under **02 Find Connection**, type `MULE-V01` in **From ID** and `MULE-CASH` in **To ID**, then click **Trace Path**.
+   The result reads `Connected in 4 hops: MULE-V01 → MULE-HUB1 → MULE-L2B → MULE-L3 → MULE-CASH`, and that chain turns ink-black.
+7. Click **PLAY** on the **Film Reel** bar to replay the payments in time order.
+8. Click **Export SAR** to save your report.
 
-## 5. Try this in 60 seconds: Case 2 (offshore leaks)
+## 5. Try this in 60 seconds: real offshore shells
 
-1. Click **Case 2: Real ICIJ Offshore Leaks** in the top bar.
+1. In the **Dataset** picker, choose **ICIJ Offshore (Real Shells)**.
    This is 100% real public data from the ICIJ Offshore Leaks Database.
-2. On the **Lenses** tab, click **Top Offshore Intermediary Hubs**.
-   You see the law firms and agents that created the most shell companies.
-3. Click **Officers Controlling Multiple Shells** to see people linked to 2 or more companies.
+2. Under **01 Search**, type `bigland`.
+   Click **BIGLAND ENTERPRISES INC.** (`12175695`) to put it on the board.
+3. Under **02 Find Connection**, type `12175695` and `12175731`, then click **Trace Path**.
+   The result reads `No connection within 6 hops`.
+   The database sees 2 strangers.
 4. Click the **Merger** tab.
-   Find **BIGLAND ENTERPRISES INC. ↔ BIGLAND ENTREPRISES INC.** (note the spelling).
+   Find **BIGLAND ENTERPRISES INC. = BIGLAND ENTREPRISES INC.** (note the spelling).
 5. Click **Merge (:SAME_AS)**.
-   A red string joins the two records on the board, and a green badge shows **+9 newly bridged nodes**.
-6. Click **Undo Merge** to reverse it.
+   A crimson red string joins the 2 records, and a badge shows **+9 newly bridged nodes**.
+6. Go back to **Explore** and click **Trace Path** again.
+   Now the 2 records connect in 1 hop.
+7. On the **Merger** tab, click **Undo Merge** to reverse it.
    Nothing was deleted.
-7. Click **Seal Case Card (.svg)** to save a one-page summary image.
+8. Click **Seal Card** to save a one-page `.svg` summary.
 
 Presence in the ICIJ data does not mean wrongdoing.
 
-## 6. Every feature, one by one
-
-### 6.1 Top bar
+## 6. Top bar and datasets
 
 | Control | What it does |
 |---|---|
-| **Case 1: Fintech Mule Watchdog (IBM AML)** | Loads a one-day slice of the IBM AMLworld benchmark: 825 accounts and 855 payments, plus synthetic device and IP links. Resets all your changes. |
-| **Case 2: Real ICIJ Offshore Leaks** | Loads a real slice of the ICIJ Offshore Leaks Database: 640 nodes (486 entities, 118 officers, 36 intermediaries) and 600 relationships. Resets all your changes. |
-| Green badge (`nodes · edges · ms`) | How much data is loaded and how long it took. |
-| **Quick Guide** | Opens or closes the **Start Here in 4 Clicks** card. |
-| **How It Works** | Opens the playable explainer page in a new tab. |
-| **Export SAR (.md)** | Downloads `redstring-sar-mule.md` or `redstring-sar-icij.md`. It contains the case name, export time, active lens, frozen account, freeze impact, number of merges, the last query with its time and row count, and an escalation checklist. |
-| **Seal Case Card (.svg)** | Downloads `redstring-evidence-card-mule.svg` or `-icij.svg`: a one-page image with the case, lens, graph size, query, freeze impact, and merges. |
+| **Dataset** picker | Loads a dataset into the in-browser database. Each switch resets the board, merges, freezes, feedback, and Evasion changes. |
+| Badge (`nodes · edges · ms`) | How much data is loaded and how long the load took. |
+| **How It Works** | Opens the playable explainer in a new tab. |
+| **Guide** | Opens or closes the **Start Here in 4 Clicks** card. |
+| **Seal Card** | Downloads an `.svg` case card. See [section 14](#14-save-your-work-seal-card-and-export-sar). |
+| **Export SAR** | Downloads a `.md` SAR dossier. See [section 14](#14-save-your-work-seal-card-and-export-sar). |
 
-### 6.2 Lenses tab
+The **Dataset** picker has 5 choices:
 
-A short banner at the top tells you where the data comes from.
-Below it is the list of lenses.
-Click a lens to run it.
-The board then shows the accounts it found and their direct neighbors.
-The number on the right of each lens is how many results it has.
+| Choice | What loads | Real or simulated |
+|---|---|---|
+| **IBM AMLworld (Banks)** | One 24h window of the 4.15M-row IBM AMLworld `HI-Small` Parquet: 825 accounts and 855 payments, plus synthetic device and IP links and a planted mule ring (`MULE-*`). | Simulated benchmark with laundering labels. The device, IP, and name-variant links are synthetic. |
+| **PaySim (Mobile Money)** | A slice of the 6.36M-row PaySim log: 1,123 wallets and merchants and 807 transfers and cash-outs, built around 220 fraud transfers. | Simulated from real mobile-money logs, with fraud labels. |
+| **Elliptic (Real Bitcoin)** | 339 real Bitcoin transactions and 263 flow links, built around illicit transactions. Each link counts as 1 (the source has no amounts). | 100% real blockchain data, with illicit / licit / unknown labels. |
+| **ICIJ Offshore (Real Shells)** | 640 nodes (486 shell entities, 118 officers, 36 intermediaries) and 600 ownership links. | 100% real public records. No fraud labels. |
+| **Load Your Own CSV…** | Opens the Column Mapper. See [section 13](#13-load-your-own-csv-column-mapper). | Your data, read only in this tab. |
 
-**Case 1 lenses**
+After you load a CSV, a **Your CSV · *filename*** choice also appears in the picker.
 
-| Lens | What it finds |
+## 7. Explore tab
+
+The **Explore** tab has 3 numbered tools and a **Source** note.
+The **Source** note at the bottom tells you where the loaded data comes from.
+
+### 7.1 01 Search
+
+Type part of a name or an ID.
+Up to 8 matches show, exact ID matches first.
+Click a match to put that node alone at the center of the board and open its dossier.
+
+### 7.2 02 Find Connection (Trace Path)
+
+1. Type a **From ID** and a **To ID**.
+   Or click a node on the board, then click **Use selected** next to the box.
+2. Click **Trace Path** (or press `Enter`).
+
+RedString runs a `SHORTEST 1` path query of up to 6 hops, in any direction, and skips audit notes:
+
+```cypher
+MATCH p = SHORTEST 1 (a {id: $from})-[*1..6]-(b {id: $to})
+WHERE NONE(n IN nodes(p) WHERE n:Judgment)
+RETURN [n IN nodes(p) | n.id] AS ids, length(p) AS hops
+```
+
+- If a path exists, the message reads `Connected in N hops: A → B → C`, and the path links turn ink-black on the board.
+- If no path exists, the message reads `No connection within 6 hops between A and B.`
+
+### 7.3 03 Pattern Finder
+
+Pick one of 4 modes.
+Clicking a mode runs it at once.
+After that, every slider change re-runs the query by itself.
+Click **Find** to run it again by hand.
+
+| Mode | What it finds | Sliders (default) |
+|---|---|---|
+| **Pass-Through** | Nodes that receive money and send it on fast, where money out is close to money in. | **Min Pass-Through** `≥ 75%` (50 to 100). **Max Hop Delay** `≤ 60 min` (15 to 240). |
+| **Hubs** | Nodes with many distinct counterparties. Shows in-links and out-links. | **Min Connections** `≥ 5` (2 to 10). |
+| **Cycles** | Nodes where money leaves and comes back, inside a time window. | **Max Loop Length** `≤ 4 hops` (2 to 5). **Max Loop Window** `≤ 240 min` (15 to 240). |
+| **Auto Risk** | A 0-100 score per account from 5 label-free signals. | **Min Risk Score** `≥ 35` (0 to 100). |
+
+Each slider value goes into the Cypher query as a parameter.
+Nothing is hard-coded.
+
+**Results:**
+
+- Up to 25 matches, ranked, with a number on the right (pass-through %, connection count, loop count, or risk score) and a short reason line.
+- The top 10 matches and their direct neighbors go on the board.
+- Click a row to center the board on that node.
+- On labelled datasets (IBM, PaySim, Elliptic), a line reads **"Check against dataset labels (never used to search): N of M are labelled illicit."**
+  The labels are only shown, never used to find matches.
+  The PaySim and Elliptic slices are built around fraud, so this ratio is higher than in the full data.
+- If nothing matches, the note reads **"No node matches these thresholds. Loosen a slider."**
+
+**Auto Risk signals** (no labels used):
+
+| Signal | Points |
+|---|---:|
+| Pass-through ratio (money out is 75% to 105% of money in) | +30 |
+| Fast relay (money in, then out, within 60 min) | +25 |
+| Fan-in/out burst (3 or more senders or receivers) | +20 |
+| Circular flow (a 2, 3, or 4-account loop) | +25 |
+| Shared infra (shares a device or IP with another account) | +20 |
+| 2-hop risk propagation (next to a HIGH or confirmed account) | +15 |
+
+The total is capped at 100.
+Tiers: **HIGH** 60 or more, **MEDIUM** 35 or more, **LOW** above 0, **BENIGN** 0.
+Auto Risk scores money flow, so it returns nothing on ICIJ (ownership links, not transfers).
+Use **Hubs** there.
+
+## 8. The board, Film Reel, and Cypher X-Ray
+
+### 8.1 Investigation board
+
+| Look | Meaning |
 |---|---|
-| **Rapid Pass-Through Chains** | Money that hops across 3 accounts within 60 minutes, where each hop keeps 70% to 105% of the value. |
-| **Fan-In / Fan-Out Smurfing Hubs** | Accounts that receive from 3 or more senders and forward 75% or more within 2 hours. |
-| **Time-Ordered Circular Wash Loops** | Loops of 4 accounts where the money returns to where it started, in time order. |
-| **Shared Herder Infra (Red String)** | Accounts that share a device or an IP subnet (synthetic data for testing). |
-| **Proactive Daily Alerts (:Judgment)** | Accounts that the nightly scan already flagged. |
+| Hollow ring | Account, wallet, or Bitcoin transaction |
+| Solid crimson | Flagged (part of your current search, path, or pattern result) |
+| Hollow brass ring | Officer (ICIJ) |
+| Green-edged rounded square | Shell entity (ICIJ) |
+| Black hexagon | Intermediary (ICIJ) |
+| Black diamond | Device or IP subnet (IBM only, synthetic) |
+| White ring, blue dashed edge | Frozen node |
+| Ink-black line | A link on your traced path or between 2 flagged nodes |
+| Crimson line | Red string: shared device, shared IP, or a `SAME_AS` merge |
+| Pale line | Cut by a freeze |
 
-Below the lenses, Case 1 also shows:
+- Hover a node to see its type, full name, and ID.
+- Click a node to open its dossier on the right.
+- Drag to pan, scroll to zoom.
+- The 3 corner buttons are **Fit graph**, **Zoom in**, and **Zoom out**.
+- A legend sits in the board corner.
 
-- **Ground-Truth Benchmark (IBM HI-Small Slice):** for each detector, the number of hits, true positives (TP), false positives (FP), precision, and recall against the IBM laundering labels.
-  Each detector looks for one pattern, so low recall for one detector is normal.
-- **Bring Your Own Transactions:** load your own CSV.
-  See [section 7](#7-bring-your-own-csv).
+### 8.2 Film Reel
 
-**Case 2 lenses**
+The bar above the board replays the payments on the board in time order.
+It shows on IBM, PaySim, Elliptic, and CSV data, when the board has payments.
+It does not show on ICIJ.
 
-| Lens | What it finds |
+| Control | What it does |
 |---|---|
-| **Top Offshore Intermediary Hubs** | Law firms and agents that created the most shell companies. |
-| **2-Hop Officer → Shell → Intermediary** | Chains from a person, through a shell company, to the agent that set it up. |
-| **Officers Controlling Multiple Shells** | People linked to 2 or more shell companies. |
-| **Entity-Resolved Bridges (:SAME_AS)** | Links created by your merges in the **Merger** tab. Empty until you merge. |
+| **PLAY** / **PAUSE** | Plays the payments one timestamp at a time. |
+| **STEP** | Moves forward one timestamp. |
+| **RESET** | Shows the full graph again. |
+| Slider | Jump to any point in time. |
+| Readout | Time, money moved so far, and step number (for example `3/9`). |
 
-### 6.3 Evasion Lab tab (Case 1 only)
+### 8.3 Cypher X-Ray
 
-Here you play the criminal and try to hide the planted mule ring.
-Each button changes the ring for real inside the in-browser database.
+The bar below the board reads **CYPHER X-RAY · *last query name* · *ms***.
+It is collapsed by default.
+Click the bar (or press `Enter` on it) to expand it.
+
+When it is open, you see:
+
+- The exact Cypher behind the current view, on the left. You can edit it.
+- The first 12 result rows as JSON, on the right.
+- A **Run Cypher** button that runs your edited query against the loaded data.
+
+Click **Collapse** to close it.
+
+## 9. Right panel: dossier and actions
+
+Before you click a node, the panel says: *"Click any node on the board to open its dossier."*
+
+After you click a node:
+
+| Section | What it shows |
+|---|---|
+| **Dossier** | Node type, full name, and ID. A **LABELLED ILLICIT** tag shows when the dataset labels this node as illicit. |
+| **Actions** | **Expand +1 Hop**, **Freeze / Cut Node**, **Confirm Suspicious**, **Whitelist Benign**. |
+| **Auto Risk Score** | Shows after you run **Auto Risk**: the score out of 100, the tier, and the reasons. |
+| **Freeze Impact** (1-3 hops) | **Downstream nodes cut off**, **Direct links cut**, and **Volume halted** (volume is hidden on ICIJ). |
+| **Overview** | Case title, engine mode, and privacy summary. Always visible. |
+
+**Actions:**
+
+- **Expand +1 Hop** adds every neighbor of the selected node to the board (up to 60).
+  The note says how many new nodes appeared.
+  Click a new node and expand again to keep walking.
+- **Freeze / Cut Node** marks the node as frozen and fades its links.
+  Click **Unfreeze Node** to undo.
+- **Confirm Suspicious** writes a `(:Judgment)` audit node with status `CONFIRMED_MULE`.
+  That node then scores 100 in Auto Risk.
+  If you already ran Auto Risk, the note lists the neighbors whose score went up.
+- **Whitelist Benign** writes a `(:Judgment)` with status `WHITELISTED_BENIGN`.
+  Auto Risk then scores that node 0.
+- Click the same button again (**Undo Suspicious** / **Undo Benign**) to clear it.
+
+## 10. Merger tab
+
+Lists pairs of names that are probably the same person or company, spelled differently.
+Each row shows both names, both IDs, and the reason.
+
+- **Merge (:SAME_AS)** writes a `[:SAME_AS]` link between the 2 records and a `(:Judgment)` audit note.
+  The board centers on the pair.
+  A badge shows the 3-hop reach before and after, for example **+9 newly bridged nodes**.
+  If the 2 records were already close, it reads **No new reach: already linked within 3 hops**.
+- **Undo Merge** removes the link and the note.
+
+Real ICIJ pairs: `BIGLAND ENTERPRISES INC. = BIGLAND ENTREPRISES INC.` (+9) and `MOSSFON NOMINEES = MOSSFON NOMINEES LIMITED` (+10).
+On IBM and CSV data, the tab lists account-holder name variants (for example `Rahul Sharma` and `R. Sharma`).
+If a dataset has no likely duplicates, the tab reads **No fuzzy duplicate names in this dataset.**
+
+## 11. Evasion tab
+
+Here you play the launderer and try to hide the planted mule ring.
+It works only on **IBM AMLworld (Banks)**.
+On any other dataset, click **Switch to IBM AMLworld**.
+
+Each button runs a real Cypher write on the ring:
 
 | Button | What it changes |
 |---|---|
-| **1. Split $9,400 into 4 × $2,350 Smurfs** | Replaces one large payment with 4 small ones. |
-| **2. Insert Extra Mule Hop (MULE-GHOST)** | Adds a new mule account in the middle of the chain. |
-| **3. Add 45-Min Delay Between Hops** | Makes the mules wait 45 minutes before they pass the money on. |
-| **4. Swap Mule to Burner Device** | Moves one mule to a new phone, so it no longer shares a device. |
+| **01 Split $9,400 into 4 × $2,350 smurfs** | Replaces one large payment with 4 small ones. |
+| **02 Insert extra mule hop (MULE-GHOST)** | Adds a new mule account in the middle of the chain. |
+| **03 Add 45-min delay between hops** | Makes the mules wait 45 minutes before they pass the money on. |
+| **04 Swap mule to burner device** | Moves one mule to a new phone, so it no longer shares a device. |
 | **Reset Clean Ring** | Reloads the original ring. |
 
-The table under the buttons scores each check:
+The table scores each check after every change:
 
 - **FLAT** rows: **Single-Tx ≥ $9,200** and **1-Hop < 15m Velocity**.
 - **GRAPH** rows: **Pass-Through Chain**, **Smurfing Hub**, **Circular Cycle**, and **QPP {2,5} + Shared Infra**.
 - **Result** is **CAUGHT**, **MISSED**, or **N/A**.
-  **Circular Cycle** stays silent on purpose, because this ring has no loop.
+  **Circular Cycle** is **N/A** on purpose, because this ring has no loop.
 
 When any check shows **MISSED**, the **Tighten Cypher Rule** button appears.
-It widens the time window to 2 hours, changes the amount check to a 24-hour total, and changes the pass-through check to follow any path of 2 to 5 hops.
-Tricks you use after that are scored against the patched rules.
+It widens the velocity window to 2 hours, changes the amount check to a 24-hour total per counterparty, and changes the pass-through check to a `-[:SENT]->{2,5}` path of any length.
+Changes you make after that are scored against the patched rules.
 
-If you uploaded a CSV, the lab shows **Reload IBM Slice**, because the planted ring is not in your file.
-On Case 2, it shows **Switch to Fintech Mule Case**.
+## 12. Pipeline tab
 
-### 6.4 Merger tab
-
-Lists pairs of names that are probably the same person or company spelled differently.
-Each row shows both names, both IDs, and the reason (for example "Initial / abbreviated given name").
-
-- **Merge (:SAME_AS)** adds a `[:SAME_AS]` link between the two records and a `(:Judgment)` note that records the merge.
-  The board zooms to the pair.
-  A badge shows how many new nodes are now reachable within 3 hops, for example **+9 newly bridged nodes**.
-- **Undo Merge** removes the link and the note.
-
-Case 1 lists spelling variants of account holders, such as `Rohan Sharma ↔ R. Sharma`.
-Case 2 lists real ICIJ duplicates, such as `BIGLAND ENTERPRISES INC. ↔ BIGLAND ENTREPRISES INC.` (+9) and `MOSSFON NOMINEES ↔ MOSSFON NOMINEES LIMITED` (+10).
-
-### 6.5 Daily Cron tab
-
-A reference card for the nightly scan.
-It shows the numbers from the last run (4.15M Parquet rows, 444 ms DuckDB scan, 14 alerts, 728 KB `.rl` file) and the 3 terminal commands to:
-
-1. Run the daily scan.
-2. Query the case file.
-3. Share the case file with an AI assistant over MCP.
-
+A reference card for the proactive nightly scan.
 There are no buttons on this tab.
 
-### 6.6 Corkboard (graph)
+It shows the numbers from the last demo run (**4.15M** Parquet rows scanned, **444 ms** DuckDB scan, **14** proactive alerts, **728 KB** portable `.rl` file) and 3 commands:
 
-| Color | Meaning |
-|---|---|
-| Red dot | Flagged account (found by the active lens) |
-| Blue-gray dot | Account |
-| Gold dot | Officer (Case 2) |
-| Green dot | Shell company (Case 2) |
-| Purple dot | Intermediary (Case 2) |
-| Blue dot | Frozen account |
-| Gold line | Money or link on the active result |
-| Red dashed line | Red string: shared device, shared IP, or a `SAME_AS` merge |
-| Gray dashed line | Cut by a freeze |
+1. Run the daily scan: Parquet to `.rl` + SAR digest.
+2. Query the generated `.rl` file.
+3. Expose the case to Claude or Cursor over MCP.
 
-- Hover a dot to see its full name and ID.
-- Click a dot to open its details in the right panel.
-- Drag to move the view, scroll to zoom.
-- The 3 buttons at the top-right corner of the board are **Fit graph**, **Zoom in**, and **Zoom out**.
+See [section 15](#15-command-line-cli) for the full commands, including `--mode blind`.
 
-### 6.7 Film Reel (Case 1)
+## 13. Load your own CSV (Column Mapper)
 
-The bar above the board replays the payments in time order.
+Any transaction export works, as long as it has a header row and a sender and receiver column.
 
-| Control | What it does |
-|---|---|
-| **Play / Pause** | Plays the payments one by one. |
-| **Step** | Moves forward one timestamp. |
-| **Reset to full graph** | Shows all payments again. |
-| Slider | Jump to any point in time. |
-| Readout | Time, total money moved so far, and step number (for example `3/4`). |
+1. In the **Dataset** picker, choose **Load Your Own CSV…**.
+   The **Map Your Columns** window opens.
+2. Get a file in one of 3 ways:
+   - Click **Choose .csv File**.
+   - Drag a file onto the box (**Or drop a file here.**).
+   - Click **Use Sample CSV** to load a ready-made example (a smurfing hub, a pass-through chain, a 4-account wash loop, and normal payments).
+     **Download Sample CSV** saves that example as `redstring-sample-transactions.csv`.
+3. The window shows the file name, row count, and column count.
+4. Check the 4 dropdowns.
+   RedString guesses them from the header names:
 
-The bar shows only when the board has payments with timestamps.
+   | Dropdown | Required | Example headers it auto-guesses | If you pick None |
+   |---|---|---|---|
+   | **Source Column** | Yes | `from_id`, `sender`, `src`, `payer`, `nameOrig` | (cannot load) |
+   | **Target Column** | Yes | `to_id`, `receiver`, `beneficiary`, `payee`, `nameDest` | (cannot load) |
+   | **Amount Column** | No | `amount`, `amt`, `value` | **None (every link = 1)** |
+   | **Timestamp Column** | No | `ts`, `timestamp`, `time`, `date`, `step` | **None (use row order)** |
 
-### 6.8 Cypher X-Ray drawer
+5. Look at the preview table below the dropdowns.
+   It shows the first 3 data rows.
+   Each mapped column header carries a tag: **SOURCE**, **TARGET**, **AMOUNT**, or **TIME**.
+6. Click **Load Into RelateDB**.
+   The data loads, the picker switches to **Your CSV · *filename***, and the **Explore** tab opens.
 
-The dark drawer below the board shows:
+**Rules:**
 
-- The exact query behind what you see (on the left, editable).
-- The raw results, first 12 rows (on the right).
-- The time the query took, in milliseconds.
+- Maximum 20,000 data rows.
+- Timestamps can be a date string, epoch seconds, or epoch milliseconds.
+  A plain number such as PaySim `step` is read as seconds, so the order is right but minute-based sliders do not match real hours.
+- `$`, commas, and spaces in amounts are ignored.
+- Rows with an empty sender or receiver, the same sender and receiver, a bad amount, or a bad timestamp are skipped.
+  The **Source** note on the **Explore** tab says how many rows were skipped.
+  If no row is usable, the window shows up to 3 error messages with line numbers.
+- Optional extra columns named exactly `holder_from`, `holder_to`, `currency`, or `payment_format` are kept.
+  `holder_from` and `holder_to` feed the **Merger** tab.
+- The file is parsed in your browser tab and never uploaded.
 
-Edit the query and click **Run Cypher** to run your own.
-Click the drawer bar, or the **Hide Cypher X-Ray** / **Show Cypher X-Ray** button above the board, to close or open it.
-
-### 6.9 Right panel
-
-- **Node Dossier & Freeze Simulator:** click any dot to see its type and ID.
-  For Case 1 accounts it also shows **Counterfactual Freeze Impact (1–3 Hops)**:
-  **Downstream accounts cut off**, **Direct transfers cut**, and **Volume halted at this account**.
-  Click **Simulate Freezing Account** to freeze it, and **Unfreeze Account** to undo.
-  An **IBM GT: LAUNDERING** tag means the IBM benchmark labels this account as laundering.
-- **Top 5 Keystone Mules (Case 1):** the flagged accounts whose freeze would cut off the most accounts within 3 hops, then the most money.
-  Click one to show it on the board.
-- **Case Overview:** the case name, engine mode, and privacy summary.
-
-## 7. Bring your own CSV
-
-On Case 1, open the **Lenses** tab and scroll to **Bring Your Own Transactions**.
-
-- **Upload CSV**: pick a file, or drag and drop it on the box.
-- **Sample CSV**: load a ready-made example with a smurfing hub, a pass-through chain, a wash loop, and normal payments.
-- Download icon: save that sample as `redstring-sample-transactions.csv` so you can see the format.
-- **IBM Slice**: go back to the built-in data (shows after you load a CSV).
-
-**Format**
-
-| Column | Required | Example | Notes |
-|---|---|---|---|
-| `from_id` | Yes | `HUB-77` | Sender account ID. Must differ from `to_id`. |
-| `to_id` | Yes | `MULE-A` | Receiver account ID. |
-| `amount` | Yes | `9400` | Positive number. `$`, commas, and spaces are ignored. |
-| `ts` | Yes | `2026-12-01T08:15:00Z` | Date string, epoch seconds, or epoch milliseconds. |
-| `holder_from` | No | `Rahul Sharma` | Sender name. Used by the **Merger** tab. |
-| `holder_to` | No | `R. Sharma` | Receiver name. |
-| `currency` | No | `USD` | |
-| `payment_format` | No | `IMPS` | |
+Example:
 
 ```csv
 from_id,to_id,amount,ts,holder_from,holder_to,currency,payment_format
@@ -290,14 +403,16 @@ V-101,HUB-77,4800.00,2026-12-01T08:00:00.000Z,Sunita Rao,Rahul Sharma,USD,UPI
 HUB-77,MULE-A,9400.00,2026-12-01T08:15:00.000Z,Rahul Sharma,R. Sharma,USD,IMPS
 ```
 
-Rules:
+## 14. Save your work: Seal Card and Export SAR
 
-- Header names are not case-sensitive.
-- Maximum 20,000 rows.
-- If a row is wrong, RedString shows up to 5 error messages with line numbers and does not load the file.
-- The file is read only in your browser.
+| Button | File | Contents |
+|---|---|---|
+| **Seal Card** | `redstring-evidence-card-<dataset>.svg` | A one-page image: case, last query, node and edge count, the Cypher, query time, frozen or selected node, freeze impact, and merge count. |
+| **Export SAR** | `redstring-sar-<dataset>.md` | Case, export time, engine, last action, selected node, frozen node, freeze blast radius, analyst feedback, merge count, the last Cypher with its time and row count, and an escalation checklist. |
 
-## 8. Command line (CLI)
+`<dataset>` is `ibm`, `paysim`, `elliptic`, `icij`, or `custom`.
+
+## 15. Command line (CLI)
 
 Install Relate:
 
@@ -308,12 +423,16 @@ curl -sSfL https://relatedb.ai/install.sh | bash
 Run these from the repository root.
 
 ```bash
-# Run the nightly scan: Parquet -> .rl case file + SAR vault + digest (needs: pip install duckdb)
+# Check every artifact (expect: ALL CHECKS PASSED)
+python3 scripts/verify_all.py
+
+# Nightly scan, demo mode: Parquet -> .rl case file + SAR vault + digest (needs: pip install duckdb)
 python3 scripts/daily_mule_scan.py
 python3 scripts/daily_mule_scan.py --date 2022-09-05 --window-hours 72
 
-# Check every artifact (expect: ALL CHECKS PASSED)
-python3 scripts/verify_all.py
+# Nightly scan, blind mode: labels held out until after scoring, no synthetic rings
+python3 scripts/daily_mule_scan.py --mode blind --out-rl data/cases/blind_scan_case.rl \
+  --out-digest data/cases/blind_digest.md --out-json data/cases/blind_case.json
 
 # Show the daily alerts in the case file
 relate --read-only -d data/cases/mule_daily_case.rl \
@@ -326,14 +445,19 @@ relate --read-only -d data/cases/mule_daily_case.rl \
 # Top offshore intermediaries in the real ICIJ slice
 relate --read-only -d data/cases/icij_offshore_case.rl \
   "MATCH (i:Intermediary)-[:INTERMEDIARY_OF]->(e:Entity) RETURN i.name AS intermediary, count(e) AS entities ORDER BY entities DESC LIMIT 5"
+
+# Same audit trail, read from the Markdown Vault of SAR notes
+relate --snapshot-format markdown --markdown-body-properties text -d data/cases/sar-vault \
+  "MATCH (j:Judgment)-[:DECIDED]->(a:Account) RETURN j.name, a.name LIMIT 5"
 ```
 
-The scan writes `data/cases/mule_daily_case.rl`, `data/cases/daily_digest.md`, the `data/cases/sar-vault/` notes, and the browser data `web/public/data/mule_case.json`.
+The demo scan writes `data/cases/mule_daily_case.rl`, `data/cases/daily_digest.md`, the `data/cases/sar-vault/` notes, and the browser data `web/public/data/mule_case.json`.
 The IBM data covers 2022-09-01 to 2022-09-14.
 Use `--window-hours` 10 or more to keep the synthetic test rings.
+`scripts/slice_open_datasets.py` rebuilds the PaySim and Elliptic `.rl` files and browser bundles.
 A GitHub Actions job (`.github/workflows/daily-mule-scan.yml`) runs the scan every day at 02:00 UTC.
 
-## 9. Connect an AI assistant (MCP)
+## 16. Connect an AI assistant (MCP)
 
 Relate has a built-in MCP server.
 It lets Claude Desktop, Cursor, or another MCP client read a case file on your computer.
@@ -344,44 +468,55 @@ It lets Claude Desktop, Cursor, or another MCP client read a case file on your c
 relate serve --read-only --database data/cases/mule_daily_case.rl --mcp stdio
 
 # HTTP on http://127.0.0.1:7475/mcp
-scripts/start_mcp.sh                                    # mule case
+scripts/start_mcp.sh                                    # IBM mule case
 scripts/start_mcp.sh data/cases/icij_offshore_case.rl   # ICIJ case
+scripts/start_mcp.sh data/cases/elliptic_case.rl        # Elliptic Bitcoin case
 ```
 
 Client configuration and example prompts are in [`mcp-guide.md`](mcp-guide.md).
 
-## 10. FAQ
+## 17. FAQ
 
 **Does my data leave my computer?**
 No.
 The database runs inside your browser tab (RelateDB WASM).
-CSV files are read in the browser and are never uploaded.
+CSV files are parsed in the browser and are never uploaded.
 
 **Is the data real?**
-Case 2 is 100% real public ICIJ data.
-Case 1 payments come from IBM AMLworld, a simulated benchmark with laundering labels.
-The device, IP, and name-variant links in Case 1 are synthetic and marked `synthetic: true`.
+Elliptic and ICIJ are 100% real public data.
+IBM AMLworld and PaySim are simulated benchmarks with fraud labels.
+The device, IP, and name-variant links in IBM AMLworld are synthetic and marked `synthetic: true`.
 
 **The board is empty. What do I do?**
-Click a lens on the **Lenses** tab.
-If the lens count is `0`, it has no results in this case.
-The **Entity-Resolved Bridges (:SAME_AS)** lens is empty until you merge a pair.
+That is the normal start.
+Search a node, trace a path, or click a Pattern Finder mode.
+If a pattern has no matches, loosen a slider.
+
+**Why does Auto Risk show nothing on ICIJ?**
+Auto Risk scores money flow between accounts.
+ICIJ holds ownership links, not transfers.
+Use **Hubs** instead.
+
+**Why does Trace Path say "No connection"?**
+The 2 nodes are more than 6 hops apart, or not linked at all.
+Try a **Merge** on the **Merger** tab, then trace again.
 
 **I made many changes. How do I start over?**
-Click the case button in the top bar again (or **Reset Clean Ring** in the Evasion Lab).
-This reloads the case and removes your freezes, merges, and tricks.
+Pick another dataset in the picker, then pick yours again.
+This reloads the data and removes your freezes, merges, feedback, and Evasion changes.
+On the **Evasion** tab, **Reset Clean Ring** also works.
 
-**Why is the Evasion Lab not available?**
-It works only on Case 1 with the built-in IBM data.
-On Case 2, click **Switch to Fintech Mule Case**.
-After a CSV upload, click **Reload IBM Slice**.
+**Why is the Evasion tab empty?**
+It works only on **IBM AMLworld (Banks)**, because the planted ring lives there.
+Click **Switch to IBM AMLworld**.
 
 **Why do I not see the Film Reel?**
-It shows only on Case 1, when the board has payments with timestamps.
+It shows only when the board has payments, and never on ICIJ.
 
-**Why is recall low in the benchmark?**
-Each detector looks for one specific pattern and is tuned for few false alarms.
-Precision is high; recall is the honest gap.
+**Does "N of M are labelled illicit" mean precision?**
+No.
+It is a sanity check on a slice that was built around labelled fraud.
+For an honest number, see the blind evaluation in the [README](../README.md#honest-evaluation).
 
 **Why do some numbers differ between the explainer page and the app?**
 Stages 2 and 4 of the explainer are simplified toys.

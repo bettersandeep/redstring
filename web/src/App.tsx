@@ -605,6 +605,13 @@ export function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
+          <img
+            src="./logo.png"
+            alt="RedString emblem"
+            width={24}
+            height={24}
+            style={{ borderRadius: 2, display: 'block', border: '1px solid rgba(255,255,255,0.18)' }}
+          />
           <span className="brand-title">RedString</span>
           <span className="brand-sub">RELATE 1.6</span>
         </div>

@@ -6,10 +6,10 @@
 <title>How RedString Works - a 2-minute playable guide</title>
 <style>
   :root {
-    --parch: #F6F1E7; --card: #FFFDF8; --panel: #EFE8D8; --line: #D9CEB8; --line2: #B9AA8F;
-    --ink: #1C201E; --muted: #5C574D; --red: #C63D2F; --red-soft: #FBE9E7;
-    --brass: #B87D22; --brass-soft: #FBF2DE; --green: #237054; --green-soft: #E3F3EC;
-    --blue: #3B82F6; --gray: #9CA3AF; --acct: #33557A;
+    --parch: #FBF9F4; --card: #FFFDF9; --panel: #F5F2EA; --line: #DDD7CA; --line2: #8C8577;
+    --ink: #141615; --muted: #5A5852; --red: #B8291E; --red-soft: rgba(184,41,30,.07);
+    --brass: #9E6B1E; --brass-soft: #F7F0E2; --green: #1E6046; --green-soft: #E6F0EA;
+    --blue: #1D4ED8; --gray: #B9B2A4; --acct: #2A4359;
     --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -19,8 +19,6 @@
   body {
     margin: 0; color: var(--ink); font-family: var(--sans); line-height: 1.55;
     background: var(--parch);
-    background-image: radial-gradient(rgba(184,125,34,.07) 1px, transparent 1px);
-    background-size: 18px 18px;
     -webkit-font-smoothing: antialiased;
   }
   a { color: var(--red); }
@@ -33,13 +31,13 @@
   }
   .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; white-space: nowrap; }
   .brand-mark {
-    width: 30px; height: 30px; border-radius: 7px; background: var(--red); color: #fff;
+    width: 30px; height: 30px; border-radius: 2px; background: var(--red); color: #fff;
     display: grid; place-items: center; font-family: var(--serif); font-size: 15px;
   }
   .nav-links { display: flex; gap: 4px; flex-wrap: wrap; margin-left: auto; }
   .nav-links a {
-    color: #E9E1CF; text-decoration: none; font-size: 12.5px; font-weight: 600;
-    padding: 5px 10px; border-radius: 6px;
+    color: #EAE5DA; text-decoration: none; font-size: 12.5px; font-weight: 600;
+    padding: 5px 10px; border-radius: 2px;
   }
   .nav-links a:hover, .nav-links a.on { background: var(--parch); color: var(--ink); }
   .nav-links a .n { color: var(--brass); margin-right: 4px; }
@@ -54,42 +52,42 @@
   h1 em { color: var(--red); font-style: italic; }
   .lede { max-width: 680px; margin: 0 auto; font-size: 17px; color: var(--muted); }
   .hero-facts { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
-  .fact { background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: 13px; }
+  .fact { background: var(--card); border: 1px solid var(--line); border-radius: 2px; padding: 6px 14px; font-size: 13px; }
   .fact b { color: var(--red); }
 
   /* stage cards */
   .stage {
-    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
-    margin-top: 28px; padding: 26px 28px 24px; box-shadow: 0 2px 0 rgba(28,32,30,.04), 0 12px 30px -18px rgba(28,32,30,.25);
+    background: var(--card); border: 1px solid var(--line); border-radius: 2px;
+    margin-top: 28px; padding: 26px 28px 24px; box-shadow: 0 2px 0 rgba(20,22,21,.04), 0 12px 30px -18px rgba(20,22,21,.25);
     position: relative;
   }
   .stage::before {
-    content: ""; position: absolute; left: -1px; top: 26px; width: 4px; height: 38px; background: var(--red); border-radius: 0 3px 3px 0;
+    content: ""; position: absolute; left: -1px; top: 26px; width: 4px; height: 38px; background: var(--red); border-radius: 2px;
   }
   .stage-num { font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--brass); }
   h2 { font-family: var(--serif); font-weight: 600; font-size: 28px; line-height: 1.2; margin: 4px 0 8px; }
   .stage p.intro { margin: 0 0 16px; color: var(--muted); max-width: 760px; }
   .why {
-    margin-top: 16px; padding: 12px 14px; background: var(--brass-soft); border: 1px solid #EAD7AE; border-radius: 9px; font-size: 14px;
+    margin-top: 16px; padding: 12px 14px; background: var(--brass-soft); border: 1px solid #E2D3B4; border-radius: 2px; font-size: 14px;
   }
   .why b { color: var(--brass); }
 
   /* buttons */
   .btn {
     font: 600 13.5px var(--sans); border: 1px solid var(--line2); background: var(--card); color: var(--ink);
-    padding: 9px 15px; border-radius: 8px; cursor: pointer; transition: all .15s ease; display: inline-flex; align-items: center; gap: 7px;
+    padding: 9px 15px; border-radius: 2px; cursor: pointer; transition: all .15s ease; display: inline-flex; align-items: center; gap: 7px;
   }
   .btn:hover:not(:disabled) { background: var(--panel); border-color: var(--ink); }
   .btn:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
   .btn:disabled { opacity: .45; cursor: not-allowed; }
   .btn.primary { background: var(--red); border-color: var(--red); color: #fff; }
-  .btn.primary:hover:not(:disabled) { background: #A93024; border-color: #A93024; }
+  .btn.primary:hover:not(:disabled) { background: #96211A; border-color: #96211A; }
   .btn.ghost { background: transparent; }
   .btn .chk { color: var(--green); font-weight: 800; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
   .board {
-    background: var(--parch); border: 1px solid var(--line); border-radius: 10px; margin-top: 14px; overflow: hidden;
+    background: var(--parch); border: 1px solid var(--line); border-radius: 2px; margin-top: 14px; overflow: hidden;
   }
   svg { display: block; width: 100%; height: auto; }
   svg text { font-family: var(--sans); }
@@ -97,7 +95,7 @@
   /* ===== Stage 1 ===== */
   .funnel { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; padding: 18px; }
   .step {
-    background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; text-align: center;
+    background: var(--card); border: 1px solid var(--line); border-radius: 2px; padding: 12px; text-align: center;
     opacity: .35; transform: translateY(6px); transition: all .5s ease; position: relative;
   }
   .step.on { opacity: 1; transform: none; border-color: var(--line2); }
@@ -106,37 +104,37 @@
   .step .lbl { font-size: 12px; color: var(--muted); margin-top: 4px; }
   .step .tool { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--brass); margin-bottom: 6px; }
   .bars { padding: 0 18px 6px; }
-  .bar-track { height: 16px; background: var(--panel); border-radius: 8px; overflow: hidden; }
-  .bar-fill { height: 100%; width: 100%; background: linear-gradient(90deg, var(--acct), var(--brass)); border-radius: 8px; transition: width 1s cubic-bezier(.6,.05,.3,1), background .6s; }
+  .bar-track { height: 16px; background: var(--panel); border-radius: 2px; overflow: hidden; }
+  .bar-fill { height: 100%; width: 100%; background: linear-gradient(90deg, var(--acct), var(--brass)); border-radius: 2px; transition: width 1s cubic-bezier(.6,.05,.3,1), background .6s; }
   .bar-caption { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 5px; }
   .outputs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 8px 18px 18px; }
   .file {
-    display: flex; gap: 10px; align-items: center; background: var(--card); border: 1px dashed var(--line2); border-radius: 10px; padding: 10px 12px;
+    display: flex; gap: 10px; align-items: center; background: var(--card); border: 1px dashed var(--line2); border-radius: 2px; padding: 10px 12px;
     opacity: .35; transform: scale(.98); transition: all .45s ease;
   }
   .file.on { opacity: 1; transform: none; border-style: solid; }
-  .file .ico { width: 34px; height: 40px; border-radius: 4px; display: grid; place-items: center; color: #fff; font: 700 10px var(--mono); flex: none; }
+  .file .ico { width: 34px; height: 40px; border-radius: 2px; display: grid; place-items: center; color: #fff; font: 700 10px var(--mono); flex: none; }
   .file .name { font: 600 12.5px var(--mono); }
   .file .sub { font-size: 12px; color: var(--muted); }
-  .log { font: 12px/1.5 var(--mono); background: var(--ink); color: #F2D28B; padding: 10px 14px; min-height: 42px; white-space: pre-wrap; }
+  .log { font: 12px/1.5 var(--mono); background: var(--ink); color: #E8D9B5; padding: 10px 14px; min-height: 42px; white-space: pre-wrap; }
 
   /* ===== Stage 2 ===== */
   .lab { display: grid; grid-template-columns: 1fr 300px; gap: 0; }
   .score { border-left: 1px solid var(--line); background: var(--card); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
   .score h4 { margin: 0; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-  .rule { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; padding: 7px 9px; border-radius: 8px; background: var(--parch); border: 1px solid var(--line); transition: all .3s; }
+  .rule { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; padding: 7px 9px; border-radius: 2px; background: var(--parch); border: 1px solid var(--line); transition: all .3s; }
   .rule small { display: block; color: var(--muted); font-size: 11.5px; }
-  .pill { font: 700 10.5px var(--mono); padding: 3px 8px; border-radius: 999px; border: 1px solid; white-space: nowrap; transition: all .3s; }
-  .pill.caught { color: var(--green); background: var(--green-soft); border-color: #9CCDB7; }
+  .pill { font: 700 10.5px var(--mono); padding: 3px 8px; border-radius: 2px; border: 1px solid; white-space: nowrap; transition: all .3s; }
+  .pill.caught { color: var(--green); background: var(--green-soft); border-color: #A9C9B7; }
   .pill.missed { color: #fff; background: var(--red); border-color: var(--red); }
-  .rule.bad { background: var(--red-soft); border-color: #EDB4AC; }
-  .verdict { font-weight: 700; font-size: 14px; padding: 9px 11px; border-radius: 9px; text-align: center; transition: all .3s; }
-  .verdict.ok { background: var(--green-soft); color: var(--green); border: 1px solid #9CCDB7; }
-  .verdict.warn { background: var(--brass-soft); color: var(--brass); border: 1px solid #EAD7AE; }
+  .rule.bad { background: var(--red-soft); border-color: #E3B1AB; }
+  .verdict { font-weight: 700; font-size: 14px; padding: 9px 11px; border-radius: 2px; text-align: center; transition: all .3s; }
+  .verdict.ok { background: var(--green-soft); color: var(--green); border: 1px solid #A9C9B7; }
+  .verdict.warn { background: var(--brass-soft); color: var(--brass); border: 1px solid #E2D3B4; }
   .verdict.bad { background: var(--red); color: #fff; border: 1px solid var(--red); }
   .hide { opacity: 0; pointer-events: none; }
   .fade { transition: opacity .45s ease; }
-  .glow { stroke: #2FA36F; stroke-width: 9; fill: none; opacity: .28; stroke-linecap: round; stroke-linejoin: round; }
+  .glow { stroke: #1E6046; stroke-width: 9; fill: none; opacity: .28; stroke-linecap: round; stroke-linejoin: round; }
   .glow-dash { stroke: var(--green); stroke-width: 3; fill: none; stroke-dasharray: 10 8; animation: march 1s linear infinite; stroke-linecap: round; stroke-linejoin: round; }
   @keyframes march { to { stroke-dashoffset: -18; } }
 
@@ -147,7 +145,7 @@
   .lit, .pulse { transform-box: fill-box; transform-origin: center; }
   .string { stroke: var(--red); stroke-width: 3.5; fill: none; stroke-dasharray: 400; stroke-dashoffset: 400; transition: stroke-dashoffset .9s cubic-bezier(.6,.05,.3,1); }
   .string.taut { stroke-dashoffset: 0; }
-  .badge { display: inline-block; font: 700 13px var(--mono); padding: 6px 12px; border-radius: 999px; transition: all .3s; }
+  .badge { display: inline-block; font: 700 13px var(--mono); padding: 6px 12px; border-radius: 2px; transition: all .3s; }
   .badge.off { background: var(--panel); color: var(--muted); }
   .badge.on { background: var(--green); color: #fff; }
 
@@ -155,48 +153,70 @@
   .clickable { cursor: pointer; }
   .clickable:hover circle { stroke: var(--ink); stroke-width: 3; }
   .meter { padding: 14px 18px; display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; align-items: center; background: var(--card); border-top: 1px solid var(--line); }
-  .meter-track { height: 18px; background: var(--panel); border-radius: 9px; overflow: hidden; }
-  .meter-fill { height: 100%; width: 0; background: var(--blue); border-radius: 9px; transition: width .8s cubic-bezier(.6,.05,.3,1); }
+  .meter-track { height: 18px; background: var(--panel); border-radius: 2px; overflow: hidden; }
+  .meter-fill { height: 100%; width: 0; background: var(--blue); border-radius: 2px; transition: width .8s cubic-bezier(.6,.05,.3,1); }
   .meter-val { font: 700 22px var(--serif); min-width: 64px; text-align: right; }
   .meter-note { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
   .e { transition: stroke .4s, opacity .4s; }
   .e.cut { stroke: var(--gray) !important; stroke-dasharray: 6 5; opacity: .75; }
 
   /* ===== Stage 5 ===== */
-  .mock { display: grid; grid-template-rows: 46px 1fr; height: 470px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line2); font-size: 11.5px; }
-  .m-top { background: var(--ink); color: var(--parch); display: flex; align-items: center; gap: 10px; padding: 0 14px 0 10px; border-bottom: 2px solid var(--red); }
-  .m-body { display: grid; grid-template-columns: 30% 1fr 24%; min-height: 0; }
-  .m-side { background: var(--card); border-right: 1px solid var(--line); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .mock { display: grid; grid-template-rows: 46px 1fr; height: 500px; border-radius: 2px; overflow: hidden; border: 1px solid var(--ink); font-size: 11.5px; background: var(--parch); }
+  .m-top { background: var(--parch); color: var(--ink); display: flex; align-items: center; gap: 10px; padding: 0 14px 0 12px; border-bottom: 1px solid var(--ink); }
+  .m-brand { font: italic 600 17px var(--serif); white-space: nowrap; }
+  .m-brand span { font: 600 8.5px var(--mono); letter-spacing: .12em; color: var(--muted); font-style: normal; margin-left: 4px; }
+  .m-select { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line2); background: var(--card); padding: 3px 8px; font-weight: 600; font-size: 11px; white-space: nowrap; }
+  .m-kick, .m-lbl { font: 700 8.5px var(--mono); letter-spacing: .12em; color: var(--muted); text-transform: uppercase; }
+  .m-lbl { display: block; margin-bottom: 4px; }
+  .m-stat { font: 10px var(--mono); color: var(--muted); white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+  .m-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+  .m-body { display: grid; grid-template-columns: 30% 1fr 25%; min-height: 0; }
+  .m-side { background: var(--parch); border-right: 1px solid var(--line); padding: 8px; display: flex; flex-direction: column; gap: 7px; }
   .m-center { display: grid; grid-template-rows: auto 1fr auto; min-width: 0; }
-  .m-insp { background: var(--card); border-left: 1px solid var(--line); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
-  .m-chip { border-radius: 6px; padding: 3px 6px; font-size: 10px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.2); white-space: nowrap; font-weight: 600; }
-  .m-chip.lt { background: var(--parch); color: var(--ink); }
-  .m-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
-  .m-tab { text-align: center; padding: 5px 2px; border-radius: 6px; background: var(--panel); font-weight: 600; font-size: 10.5px; }
-  .m-tab.on { background: var(--ink); color: var(--parch); }
-  .m-box { background: var(--parch); border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
-  .m-reel { background: var(--panel); border-bottom: 1px solid var(--line); padding: 5px 8px; font-weight: 600; }
-  .m-canvas { position: relative; background: var(--parch); }
-  .m-xray { background: var(--ink); color: #F2D28B; padding: 6px 8px; font-family: var(--mono); font-size: 10.5px; }
+  .m-insp { background: var(--parch); border-left: 1px solid var(--line); padding: 8px; display: flex; flex-direction: column; gap: 7px; }
+  .m-chip { padding: 3px 7px; font-size: 10px; border: 1px solid var(--line2); background: var(--card); white-space: nowrap; font-weight: 600; }
+  .m-chip.red { background: var(--red); border-color: var(--red); color: #fff; }
+  .m-tabs { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); }
+  .m-tab { text-align: center; padding: 5px 2px 6px; font-weight: 600; font-size: 10.5px; color: var(--muted); border-bottom: 2px solid transparent; border-radius: 0 !important; }
+  .m-tab.on { color: var(--ink); border-bottom-color: var(--red); }
+  .m-box { background: var(--card); border: 1px solid var(--line); border-radius: 2px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+  .m-input { border: 1px solid var(--line); background: var(--parch); padding: 3px 5px; color: var(--muted); font-size: 10px; }
+  .m-btn { background: var(--ink); color: var(--parch); text-align: center; padding: 3px 4px; font-weight: 600; font-size: 10px; }
+  .m-btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line2); }
+  .m-seg { display: grid; grid-template-columns: 1.35fr .9fr 1fr 1.15fr; border: 1px solid var(--line2); font-size: 8.5px; font-weight: 600; text-align: center; white-space: nowrap; }
+  .m-seg span { padding: 2px 0; }
+  .m-seg span.on { background: var(--ink); color: var(--parch); }
+  .m-slider { display: flex; justify-content: space-between; font-size: 10px; }
+  .m-track { height: 2px; background: var(--line); }
+  .m-track i { display: block; height: 2px; background: var(--red); }
+  .m-reel { background: var(--panel); border-bottom: 1px solid var(--line); padding: 5px 8px; font: 600 10px var(--mono); letter-spacing: .04em; }
+  .m-canvas { position: relative; background: var(--panel); }
+  .m-xray { background: var(--ink); color: var(--parch); padding: 6px 8px; font-family: var(--mono); font-size: 9.5px; letter-spacing: .02em; display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; }
+  .mock-csv { margin-top: 12px; border: 1px solid var(--ink); background: var(--card); padding: 12px 14px; font-size: 11.5px; }
+  .csv-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 6px 0 10px; }
+  .csv-grid small { display: block; color: var(--muted); font-size: 10px; margin-bottom: 2px; }
+  .csv-prev { width: 100%; border-collapse: collapse; font: 10.5px var(--mono); }
+  .csv-prev th, .csv-prev td { border-bottom: 1px solid var(--line); padding: 3px 6px; text-align: left; }
+  .csv-prev th i { display: block; font-style: normal; font-size: 8.5px; color: var(--red); letter-spacing: .1em; }
   .hot {
-    position: relative; cursor: pointer; outline: 2px dashed transparent; outline-offset: 2px; border-radius: 6px; transition: outline-color .15s;
+    position: relative; cursor: pointer; outline: 2px dashed transparent; outline-offset: 2px; transition: outline-color .15s;
   }
-  .hot:hover, .hot.sel { outline-color: var(--brass); }
+  .hot:hover, .hot.sel { outline-color: var(--red); }
   .hot .tagn {
-    position: absolute; top: -8px; right: -8px; width: 19px; height: 19px; border-radius: 50%; background: var(--brass); color: #fff;
-    font: 700 11px/19px var(--sans); text-align: center; box-shadow: 0 0 0 2px var(--card); z-index: 2;
+    position: absolute; top: -8px; right: -8px; width: 19px; height: 19px; border-radius: 50%; background: var(--ink); color: #fff;
+    font: 700 10px/19px var(--sans); text-align: center; box-shadow: 0 0 0 2px var(--card); z-index: 2;
   }
   .hot.sel .tagn { background: var(--red); }
-  .explain { margin-top: 12px; background: var(--ink); color: var(--parch); border-radius: 10px; padding: 14px 16px; min-height: 92px; }
-  .explain h5 { margin: 0 0 4px; font-family: var(--serif); font-size: 19px; font-weight: 600; color: #F2D28B; }
-  .explain p { margin: 0; font-size: 14px; color: #E9E1CF; }
+  .explain { margin-top: 12px; background: var(--ink); color: var(--parch); border-radius: 2px; padding: 14px 16px; min-height: 92px; }
+  .explain h5 { margin: 0 0 4px; font-family: var(--serif); font-size: 19px; font-weight: 600; color: #E8D9B5; }
+  .explain p { margin: 0; font-size: 14px; color: #EAE5DA; }
   .steps60 { counter-reset: s; list-style: none; padding: 0; margin: 16px 0 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 14px; }
-  .steps60 li { counter-increment: s; position: relative; padding: 9px 12px 9px 44px; background: var(--parch); border: 1px solid var(--line); border-radius: 9px; font-size: 14px; }
+  .steps60 li { counter-increment: s; position: relative; padding: 9px 12px 9px 44px; background: var(--parch); border: 1px solid var(--line); border-radius: 2px; font-size: 14px; }
   .steps60 li::before {
     content: counter(s); position: absolute; left: 11px; top: 9px; width: 23px; height: 23px; border-radius: 50%;
     background: var(--red); color: #fff; font: 700 12px/23px var(--sans); text-align: center;
   }
-  .kbd { font: 600 12.5px var(--sans); background: var(--card); border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 5px; padding: 0 6px; white-space: nowrap; }
+  .kbd { font: 600 12.5px var(--sans); background: var(--card); border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 2px; padding: 0 6px; white-space: nowrap; }
   .cta { margin-top: 18px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   .cta a.btn { text-decoration: none; }
   footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 36px; }
@@ -208,8 +228,11 @@
     .lab { grid-template-columns: 1fr; }
     .score { border-left: 0; border-top: 1px solid var(--line); }
     .steps60 { grid-template-columns: 1fr; }
-    .mock { height: auto; }
+    .mock { height: auto; grid-template-rows: auto auto; }
     .m-body { grid-template-columns: 1fr; }
+    .m-canvas { min-height: 180px; }
+    .csv-grid { grid-template-columns: repeat(2, 1fr); }
+    .m-top { flex-wrap: wrap; height: auto; padding: 6px 10px; }
     .nav-links { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -239,13 +262,15 @@
       Criminals move stolen money through chains of "mule" accounts.
       Each account looks normal when you check it alone.
       RedString looks at the <b>connections</b> between accounts, so the whole chain becomes visible.
+      It works on bank ledgers, mobile money, Bitcoin, offshore ownership records, or your own CSV.
       Play the 5 short stages below. Each one is one idea.
     </p>
     <div class="hero-facts">
       <span class="fact"><b>0</b> servers</span>
       <span class="fact"><b>0</b> API keys</span>
       <span class="fact">Runs <b>100%</b> in your browser</span>
-      <span class="fact">Real <b>ICIJ</b> offshore data</span>
+      <span class="fact"><b>4</b> open datasets + your CSV</span>
+      <span class="fact">Real <b>Bitcoin</b> &amp; <b>ICIJ</b> data</span>
     </div>
   </header>
 
@@ -281,7 +306,7 @@
       </div>
       <div class="log" id="scanLog">$ python3 scripts/daily_mule_scan.py   # press the red button</div>
     </div>
-    <div class="why"><b>Why it matters:</b> the investigator gets a small, private file instead of a giant database. No customer data goes to a cloud service. A GitHub Actions job can run this scan every day at 02:00 UTC.</div>
+    <div class="why"><b>Why it matters:</b> the investigator gets a small, private file instead of a giant database. No customer data goes to a cloud service. A GitHub Actions job can run this scan every day at 02:00 UTC, and <span class="mono">--mode blind</span> runs it with the labels held out. The app's <b>Pipeline</b> tab shows these numbers and commands.</div>
   </section>
 
   <!-- ================= STAGE 2 ================= -->
@@ -303,8 +328,8 @@
     <div class="board lab">
       <svg viewBox="0 0 700 300" role="img" aria-label="Money flow from victims through mule accounts to a cash-out account">
         <defs>
-          <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9A8F7A"/></marker>
-          <marker id="arrR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#C63D2F"/></marker>
+          <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8C8577"/></marker>
+          <marker id="arrR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#B8291E"/></marker>
         </defs>
 
         <!-- green "graph sees the path" glow -->
@@ -314,52 +339,52 @@
         </g>
 
         <!-- edges -->
-        <g stroke="#9A8F7A" stroke-width="2" fill="none" marker-end="url(#arr)">
+        <g stroke="#8C8577" stroke-width="2" fill="none" marker-end="url(#arr)">
           <line x1="88" y1="98" x2="196" y2="142"/>
           <line x1="88" y1="212" x2="196" y2="160"/>
         </g>
-        <text x="118" y="104" font-size="11" fill="#5C574D">$4,800</text>
-        <text x="118" y="218" font-size="11" fill="#5C574D">$4,950</text>
+        <text x="118" y="104" font-size="11" fill="#5A5852">$4,800</text>
+        <text x="118" y="218" font-size="11" fill="#5A5852">$4,950</text>
 
         <g id="hlSingle" class="fade">
-          <line x1="246" y1="150" x2="352" y2="150" stroke="#9A8F7A" stroke-width="3" marker-end="url(#arr)"/>
-          <text x="300" y="140" text-anchor="middle" font-size="12" font-weight="700" fill="#1C201E">$9,400</text>
+          <line x1="246" y1="150" x2="352" y2="150" stroke="#8C8577" stroke-width="3" marker-end="url(#arr)"/>
+          <text x="300" y="140" text-anchor="middle" font-size="12" font-weight="700" fill="#141615">$9,400</text>
         </g>
-        <g id="hlSmurf" class="fade hide" stroke="#C63D2F" stroke-width="1.6" fill="none" marker-end="url(#arrR)">
+        <g id="hlSmurf" class="fade hide" stroke="#B8291E" stroke-width="1.6" fill="none" marker-end="url(#arrR)">
           <path d="M246,146 Q300,108 354,144"/>
           <path d="M246,148 Q300,132 354,148"/>
           <path d="M246,152 Q300,168 354,152"/>
           <path d="M246,154 Q300,192 354,156"/>
         </g>
-        <text id="hlSmurfLbl" class="fade hide" x="300" y="106" text-anchor="middle" font-size="12" font-weight="700" fill="#C63D2F">4 &times; $2,350</text>
+        <text id="hlSmurfLbl" class="fade hide" x="300" y="106" text-anchor="middle" font-size="12" font-weight="700" fill="#B8291E">4 &times; $2,350</text>
 
         <g id="lcDirect" class="fade">
-          <line x1="406" y1="150" x2="592" y2="150" stroke="#9A8F7A" stroke-width="3" marker-end="url(#arr)"/>
+          <line x1="406" y1="150" x2="592" y2="150" stroke="#8C8577" stroke-width="3" marker-end="url(#arr)"/>
         </g>
         <g id="lcGhost" class="fade hide">
-          <line x1="406" y1="150" x2="476" y2="150" stroke="#9A8F7A" stroke-width="3" marker-end="url(#arr)"/>
-          <line x1="526" y1="150" x2="592" y2="150" stroke="#9A8F7A" stroke-width="3" marker-end="url(#arr)"/>
-          <circle cx="501" cy="150" r="22" fill="#33557A" stroke="#C63D2F" stroke-width="3"/>
+          <line x1="406" y1="150" x2="476" y2="150" stroke="#8C8577" stroke-width="3" marker-end="url(#arr)"/>
+          <line x1="526" y1="150" x2="592" y2="150" stroke="#8C8577" stroke-width="3" marker-end="url(#arr)"/>
+          <circle cx="501" cy="150" r="22" fill="#2A4359" stroke="#B8291E" stroke-width="3"/>
           <text x="501" y="154" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">Ghost</text>
-          <text x="501" y="190" text-anchor="middle" font-size="11" fill="#5C574D">new mule</text>
+          <text x="501" y="190" text-anchor="middle" font-size="11" fill="#5A5852">new mule</text>
         </g>
-        <text id="lcLbl" x="455" y="136" text-anchor="middle" font-size="12" font-weight="700" fill="#1C201E">7 min later</text>
+        <text id="lcLbl" x="455" y="136" text-anchor="middle" font-size="12" font-weight="700" fill="#141615">7 min later</text>
 
         <g id="clock" class="fade hide">
-          <circle cx="455" cy="98" r="15" fill="#FBF2DE" stroke="#B87D22" stroke-width="2"/>
-          <path d="M455,89 L455,98 L462,102" stroke="#B87D22" stroke-width="2" fill="none" stroke-linecap="round"/>
-          <text x="476" y="102" font-size="11" font-weight="700" fill="#B87D22">+45 min</text>
+          <circle cx="455" cy="98" r="15" fill="#F7F0E2" stroke="#9E6B1E" stroke-width="2"/>
+          <path d="M455,89 L455,98 L462,102" stroke="#9E6B1E" stroke-width="2" fill="none" stroke-linecap="round"/>
+          <text x="476" y="102" font-size="11" font-weight="700" fill="#9E6B1E">+45 min</text>
         </g>
 
         <!-- nodes -->
         <g font-size="11" font-weight="700" text-anchor="middle">
-          <circle cx="70" cy="90" r="22" fill="#B87D22"/><text x="70" y="94" fill="#fff">Victim</text>
-          <circle cx="70" cy="220" r="22" fill="#B87D22"/><text x="70" y="224" fill="#fff">Victim</text>
-          <circle cx="220" cy="150" r="28" fill="#C63D2F" stroke="#7F1D1D" stroke-width="3"/><text x="220" y="148" fill="#fff">Mule</text><text x="220" y="161" fill="#fff">Hub</text>
-          <circle cx="380" cy="150" r="26" fill="#33557A"/><text x="380" y="148" fill="#fff">Layer</text><text x="380" y="161" fill="#fff">2</text>
-          <circle cx="620" cy="150" r="28" fill="#1C201E"/><text x="620" y="148" fill="#fff">Cash-</text><text x="620" y="161" fill="#fff">Out</text>
+          <circle cx="70" cy="90" r="22" fill="#9E6B1E"/><text x="70" y="94" fill="#fff">Victim</text>
+          <circle cx="70" cy="220" r="22" fill="#9E6B1E"/><text x="70" y="224" fill="#fff">Victim</text>
+          <circle cx="220" cy="150" r="28" fill="#B8291E" stroke="#96211A" stroke-width="3"/><text x="220" y="148" fill="#fff">Mule</text><text x="220" y="161" fill="#fff">Hub</text>
+          <circle cx="380" cy="150" r="26" fill="#2A4359"/><text x="380" y="148" fill="#fff">Layer</text><text x="380" y="161" fill="#fff">2</text>
+          <circle cx="620" cy="150" r="28" fill="#141615"/><text x="620" y="148" fill="#fff">Cash-</text><text x="620" y="161" fill="#fff">Out</text>
         </g>
-        <text x="350" y="282" text-anchor="middle" font-size="12" fill="#5C574D">Green dashes = the path the graph check still follows</text>
+        <text x="350" y="282" text-anchor="middle" font-size="12" fill="#5A5852">Green dashes = the path the graph check still follows</text>
       </svg>
 
       <div class="score">
@@ -373,7 +398,7 @@
         <div class="verdict ok">Graph: CAUGHT</div>
       </div>
     </div>
-    <div class="why"><b>Why it matters:</b> each trick beats one flat rule, so banks must keep adding rules. The graph check asks one question, "does money still travel from the victim to the cash-out?", and the answer stays yes. This toy is simplified. The real <b>Evasion Lab</b> tab runs these tricks as real database writes and scores 2 flat rules against 4 graph checks.</div>
+    <div class="why"><b>Why it matters:</b> each trick beats one flat rule, so banks must keep adding rules. The graph check asks one question, "does money still travel from the victim to the cash-out?", and the answer stays yes. This toy is simplified. The real <b>Evasion</b> tab (on IBM AMLworld) runs these tricks as real database writes and scores 2 flat rules against 4 graph checks.</div>
   </section>
 
   <!-- ================= STAGE 3 ================= -->
@@ -391,20 +416,20 @@
     </div>
     <div class="board">
       <svg viewBox="0 0 760 300" role="img" aria-label="Two islands of offshore records joined by a merge">
-        <g id="islandEdges" stroke="#9A8F7A" stroke-width="1.6"></g>
+        <g id="islandEdges" stroke="#8C8577" stroke-width="1.6"></g>
         <path id="sameAs" class="string" d="M245,150 C320,95 440,95 515,150" stroke-dasharray="400"/>
-        <text id="sameAsLbl" class="fade hide" x="380" y="96" text-anchor="middle" font-size="12" font-weight="700" fill="#C63D2F" font-family="ui-monospace, Menlo, monospace">[:SAME_AS]</text>
+        <text id="sameAsLbl" class="fade hide" x="380" y="96" text-anchor="middle" font-size="12" font-weight="700" fill="#B8291E" font-family="ui-monospace, Menlo, monospace">[:SAME_AS]</text>
         <g id="islandNodes"></g>
-        <g font-size="12" font-weight="700" text-anchor="middle" fill="#1C201E">
+        <g font-size="12" font-weight="700" text-anchor="middle" fill="#141615">
           <text x="200" y="210">BIGLAND ENTERPRISES INC.</text>
-          <text x="200" y="226" font-size="10.5" fill="#5C574D" font-family="ui-monospace, Menlo, monospace">officer 12175695</text>
-          <text x="560" y="210">BIGLAND ENTR<tspan fill="#C63D2F">EP</tspan>RISES INC.</text>
-          <text x="560" y="226" font-size="10.5" fill="#5C574D" font-family="ui-monospace, Menlo, monospace">officer 12175731</text>
+          <text x="200" y="226" font-size="10.5" fill="#5A5852" font-family="ui-monospace, Menlo, monospace">officer 12175695</text>
+          <text x="560" y="210">BIGLAND ENTR<tspan fill="#B8291E">EP</tspan>RISES INC.</text>
+          <text x="560" y="226" font-size="10.5" fill="#5A5852" font-family="ui-monospace, Menlo, monospace">officer 12175731</text>
         </g>
-        <text x="380" y="285" text-anchor="middle" font-size="12" fill="#5C574D">Gold = officer &middot; Green = shell company &middot; Purple = law firm or agent</text>
+        <text x="380" y="285" text-anchor="middle" font-size="12" fill="#5A5852">Gold = officer &middot; Green = shell company &middot; Black = law firm or agent</text>
       </svg>
     </div>
-    <div class="why"><b>Why it matters:</b> one click joins the two records with a <span class="mono">[:SAME_AS]</span> link and writes a <span class="mono">(:Judgment)</span> note that says who merged them and why. Nothing is deleted, so <b>Undo Merge</b> puts it back. In the real app this pair reports <b>+9 newly bridged nodes</b>; the second real pair, <span class="mono">MOSSFON NOMINEES</span>, reports +10.</div>
+    <div class="why"><b>Why it matters:</b> one click joins the two records with a <span class="mono">[:SAME_AS]</span> link and writes a <span class="mono">(:Judgment)</span> note that says who merged them and why. Nothing is deleted, so <b>Undo Merge</b> puts it back. In the real app this pair reports <b>+9 newly bridged nodes</b>, and <b>Find Connection</b> between the 2 officers changes from "No connection within 6 hops" to 1 hop. The second real pair, <span class="mono">MOSSFON NOMINEES</span>, reports +10.</div>
   </section>
 
   <!-- ================= STAGE 4 ================= -->
@@ -423,9 +448,9 @@
     <div class="board">
       <svg viewBox="0 0 760 290" role="img" aria-label="A mule network with one keystone hub and one leaf mule">
         <defs>
-          <marker id="arrF" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#9A8F7A"/></marker>
+          <marker id="arrF" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C8577"/></marker>
         </defs>
-        <g id="fEdges" stroke="#B87D22" stroke-width="2.4" fill="none" marker-end="url(#arrF)"></g>
+        <g id="fEdges" stroke="#9E6B1E" stroke-width="2.4" fill="none" marker-end="url(#arrF)"></g>
         <g id="fNodes" font-size="11" font-weight="700" text-anchor="middle"></g>
       </svg>
       <div class="meter">
@@ -434,72 +459,104 @@
         <div class="meter-note" id="meterNote">Nothing frozen yet. 100% of stolen money reaches the cash-out accounts.</div>
       </div>
     </div>
-    <div class="why"><b>Why it matters:</b> the right freeze stops most of the ring. In the real app, click any account on the board: the right panel shows <b>Downstream accounts cut off</b>, <b>Direct transfers cut</b> and <b>Volume halted</b>, and <b>Simulate Freezing Account</b> paints it blue. The <b>Top 5 Keystone Mules</b> list ranks the best freeze targets for you. (The percentages in this toy are illustrative.)</div>
+    <div class="why"><b>Why it matters:</b> the right freeze stops most of the ring. In the real app, click any account on the board: the right panel shows <b>Downstream nodes cut off</b>, <b>Direct links cut</b> and <b>Volume halted</b> (1-3 hops), and <b>Freeze / Cut Node</b> marks it frozen. Use <b>Pattern Finder &rarr; Hubs</b> or <b>Pass-Through</b> to find candidates, then compare their freeze numbers. (The percentages in this toy are illustrative.)</div>
   </section>
 
   <!-- ================= STAGE 5 ================= -->
   <section class="stage" id="s5">
     <div class="stage-num">Stage 5 of 5</div>
-    <h2>Click-by-click cheat sheet for the real app</h2>
-    <p class="intro">This is a map of the real RedString screen. <b>Click any numbered area</b> to learn what it does.</p>
+    <h2>Click-by-click map of the real app</h2>
+    <p class="intro">This is a map of the real RedString screen. <b>Click any numbered area</b> to learn what it does. The board starts empty: nothing runs until you ask.</p>
 
     <div class="mock" id="mock">
       <div class="m-top">
-        <div class="hot" data-k="cases" style="display:flex;gap:5px;padding:2px"><span class="tagn">1</span><span class="m-chip lt">Case 1: Fintech Mule Watchdog (IBM AML)</span><span class="m-chip">Case 2: Real ICIJ Offshore Leaks</span></div>
+        <div class="m-brand">RedString <span>RELATE 1.6</span></div>
+        <div class="hot" data-k="dataset" style="padding:2px 12px 2px 2px"><span class="tagn">1</span><span class="m-select"><span class="m-kick">DATASET</span> IBM AMLworld (Banks) &#9662;</span></div>
+        <span class="m-stat"><span class="m-dot"></span>nodes &middot; edges &middot; ms</span>
         <div style="flex:1"></div>
-        <div class="hot" data-k="help" style="display:flex;gap:5px;padding:2px"><span class="tagn">2</span><span class="m-chip">Quick Guide</span><span class="m-chip">How It Works</span></div>
-        <div class="hot" data-k="export" style="display:flex;gap:5px;padding:2px"><span class="tagn">3</span><span class="m-chip">Export SAR (.md)</span><span class="m-chip">Seal Case Card (.svg)</span></div>
+        <div class="hot" data-k="help" style="display:flex;gap:5px;padding:2px 12px 2px 2px"><span class="tagn">2</span><span class="m-chip">How It Works</span><span class="m-chip">Guide</span></div>
+        <div class="hot" data-k="export" style="display:flex;gap:5px;padding:2px 12px 2px 2px"><span class="tagn">3</span><span class="m-chip">Seal Card</span><span class="m-chip red">Export SAR</span></div>
       </div>
       <div class="m-body">
         <div class="m-side">
           <div class="m-tabs">
-            <div class="m-tab on hot" data-k="lenses"><span class="tagn">4</span>Lenses</div>
-            <div class="m-tab hot" data-k="evasion"><span class="tagn">5</span>Evasion Lab</div>
-            <div class="m-tab hot" data-k="merger"><span class="tagn">6</span>Merger</div>
-            <div class="m-tab hot" data-k="cron"><span class="tagn">7</span>Daily Cron</div>
+            <div class="m-tab on hot" data-k="explore"><span class="tagn">4</span>Explore</div>
+            <div class="m-tab hot" data-k="merger"><span class="tagn">5</span>Merger</div>
+            <div class="m-tab hot" data-k="evasion"><span class="tagn">6</span>Evasion</div>
+            <div class="m-tab hot" data-k="pipeline"><span class="tagn">7</span>Pipeline</div>
           </div>
-          <div class="m-box"><b>Rapid Pass-Through Chains</b><br><span style="color:var(--muted)">3-hop layering within 60 min&hellip;</span></div>
-          <div class="m-box"><b>Fan-In / Fan-Out Smurfing Hubs</b></div>
-          <div class="m-box"><b>Time-Ordered Circular Wash Loops</b></div>
-          <div class="m-box"><b>Shared Herder Infra (Red String)</b></div>
-          <div class="m-box"><b>Proactive Daily Alerts (:Judgment)</b></div>
-          <div class="m-box hot" data-k="csv" style="border-style:dashed"><span class="tagn">8</span><b>Bring Your Own Transactions</b><br>Upload CSV &middot; Sample CSV</div>
+          <div class="m-box hot" data-k="search"><span class="tagn">8</span><span class="m-lbl">01 Search</span><div class="m-input">Search name or ID&hellip;</div></div>
+          <div class="m-box hot" data-k="path"><span class="tagn">9</span><span class="m-lbl">02 Find Connection</span>
+            <div style="display:flex;gap:4px"><div class="m-input mono" style="flex:1">MULE-V01</div><div class="m-input mono" style="flex:1">MULE-CASH</div></div>
+            <div class="m-btn">Trace Path</div></div>
+          <div class="m-box hot" data-k="finder"><span class="tagn">10</span><span class="m-lbl">03 Pattern Finder</span>
+            <div class="m-seg"><span class="on">Pass-Through</span><span>Hubs</span><span>Cycles</span><span>Auto Risk</span></div>
+            <div class="m-slider"><span>Min Pass-Through</span><span class="mono">&ge; 75%</span></div>
+            <div class="m-track"><i style="width:50%"></i></div>
+            <div class="m-slider"><span>Max Hop Delay</span><span class="mono">&le; 60 min</span></div>
+            <div class="m-track"><i style="width:20%"></i></div>
+          </div>
+          <div class="m-box"><span class="m-lbl">Source</span><span style="color:var(--muted)">IBM AMLworld HI-Small (simulated benchmark) + synthetic device / IP links</span></div>
         </div>
         <div class="m-center">
-          <div class="m-reel hot" data-k="reel"><span class="tagn">9</span>Film Reel &nbsp;&#9654; &#9197; &#8634; &nbsp;<span style="display:inline-block;width:40%;height:4px;background:var(--line2);border-radius:2px;vertical-align:middle"></span></div>
-          <div class="m-canvas hot" data-k="board" style="border-radius:0"><span class="tagn" style="top:8px;right:8px">10</span>
+          <div class="m-reel hot" data-k="reel"><span class="tagn">11</span>FILM REEL &nbsp;PLAY &middot; STEP &middot; RESET &nbsp;<span style="display:inline-block;width:34%;height:2px;background:var(--line2);vertical-align:middle"></span></div>
+          <div class="m-canvas hot" data-k="board" style="border-radius:0"><span class="tagn" style="top:8px;right:8px">12</span>
             <svg viewBox="0 0 300 160" style="position:absolute;inset:0;height:100%" preserveAspectRatio="xMidYMid meet">
-              <g stroke="#B87D22" stroke-width="2"><line x1="50" y1="40" x2="140" y2="80"/><line x1="50" y1="120" x2="140" y2="80"/><line x1="140" y1="80" x2="240" y2="50"/><line x1="140" y1="80" x2="240" y2="115"/></g>
-              <line x1="240" y1="50" x2="240" y2="115" stroke="#C63D2F" stroke-width="2" stroke-dasharray="5 4"/>
-              <circle cx="50" cy="40" r="10" fill="#33557A"/><circle cx="50" cy="120" r="10" fill="#33557A"/><circle cx="140" cy="80" r="13" fill="#C63D2F"/><circle cx="240" cy="50" r="11" fill="#C63D2F"/><circle cx="240" cy="115" r="11" fill="#3B82F6"/>
+              <g stroke="#8C8577" stroke-width="1.5"><line x1="40" y1="35" x2="110" y2="80"/><line x1="40" y1="125" x2="110" y2="80"/></g>
+              <g stroke="#141615" stroke-width="2.5"><line x1="110" y1="80" x2="180" y2="45"/><line x1="180" y1="45" x2="250" y2="80"/></g>
+              <line x1="110" y1="80" x2="180" y2="120" stroke="#8C8577" stroke-width="1.5"/>
+              <line x1="180" y1="120" x2="250" y2="80" stroke="#B8291E" stroke-width="1.5" stroke-dasharray="4 3"/>
+              <circle cx="40" cy="35" r="8" fill="#FFFDF9" stroke="#2A4359" stroke-width="2"/><circle cx="40" cy="125" r="8" fill="#FFFDF9" stroke="#2A4359" stroke-width="2"/>
+              <circle cx="110" cy="80" r="11" fill="#B8291E" stroke="#FBF9F4" stroke-width="2"/><circle cx="180" cy="45" r="10" fill="#B8291E" stroke="#FBF9F4" stroke-width="2"/>
+              <circle cx="250" cy="80" r="10" fill="#B8291E" stroke="#FBF9F4" stroke-width="2"/>
+              <circle cx="180" cy="120" r="9" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="2" stroke-dasharray="3 2"/>
             </svg>
           </div>
-          <div class="m-xray hot" data-k="xray" style="border-radius:0"><span class="tagn" style="top:-9px;right:8px">11</span>CYPHER 25 X-RAY - Rapid Pass-Through Chains &nbsp; [&#9654; Run Cypher]</div>
+          <div class="m-xray hot" data-k="xray" style="border-radius:0"><span class="tagn" style="top:-9px;right:8px">13</span><span>CYPHER X-RAY &middot; Find Connection (Shortest Path) &middot; 4 ms</span><span style="margin-right:20px">Expand</span></div>
         </div>
         <div class="m-insp">
-          <div class="m-box hot" data-k="dossier"><span class="tagn">12</span><b>Node Dossier &amp; Freeze Simulator</b><br><span style="color:var(--muted)">Simulate Freezing Account</span></div>
-          <div class="m-box hot" data-k="keystones"><span class="tagn">13</span><b>Top 5 Keystone Mules</b><br>1 &middot; 2 &middot; 3 &middot; 4 &middot; 5</div>
-          <div class="m-box"><b>Case Overview</b></div>
+          <div class="m-box hot" data-k="dossier"><span class="tagn">14</span><span class="m-lbl">Account</span><b>Rahul Sharma</b><div class="mono" style="color:var(--muted)">MULE-HUB1</div>
+            <div class="m-btn">Expand +1 Hop</div><div class="m-btn ghost">Freeze / Cut Node</div>
+            <div style="display:flex;gap:3px"><div class="m-btn ghost" style="flex:1">Confirm Suspicious</div><div class="m-btn ghost" style="flex:1">Whitelist Benign</div></div></div>
+          <div class="m-box hot" data-k="freeze"><span class="tagn">15</span><span class="m-lbl">Freeze Impact &middot; 1-3 hops</span>Downstream nodes &middot; Direct links &middot; Volume halted</div>
+          <div class="m-box"><span class="m-lbl">Overview</span>Case &middot; Mode &middot; Privacy</div>
         </div>
       </div>
     </div>
-    <div class="explain" id="explain"><h5>Pick a numbered area</h5><p>Start with 1, the case buttons at the top. Every number explains one part of the screen.</p></div>
+
+    <div class="mock-csv hot" data-k="csv"><span class="tagn">16</span>
+      <div class="m-lbl">Load Your Own CSV &middot; Map Your Columns</div>
+      <div class="csv-grid">
+        <div><small>Source Column &middot; required</small><div class="m-input mono">nameOrig &#9662;</div></div>
+        <div><small>Target Column &middot; required</small><div class="m-input mono">nameDest &#9662;</div></div>
+        <div><small>Amount Column &middot; optional</small><div class="m-input mono">amount &#9662;</div></div>
+        <div><small>Timestamp Column &middot; optional</small><div class="m-input mono">step &#9662;</div></div>
+      </div>
+      <table class="csv-prev">
+        <tr><th>step<i>TIME</i></th><th>type</th><th>amount<i>AMOUNT</i></th><th>nameOrig<i>SOURCE</i></th><th>nameDest<i>TARGET</i></th></tr>
+        <tr><td>1</td><td>TRANSFER</td><td>181.00</td><td>C1305486145</td><td>C553264065</td></tr>
+        <tr><td>1</td><td>CASH_OUT</td><td>181.00</td><td>C840083671</td><td>C38997010</td></tr>
+        <tr><td>1</td><td>TRANSFER</td><td>2806.00</td><td>C1420196421</td><td>C972765878</td></tr>
+      </table>
+    </div>
+
+    <div class="explain" id="explain"><h5>Pick a numbered area</h5><p>Start with 1, the Dataset picker at the top. Every number explains one part of the screen.</p></div>
 
     <h3 style="font-family:var(--serif);font-size:21px;margin:22px 0 0">Try this in 60 seconds</h3>
     <ol class="steps60">
-      <li>Click <span class="kbd">Case 1: Fintech Mule Watchdog (IBM AML)</span>. Wait for the green "nodes &middot; edges" badge.</li>
-      <li>On the <span class="kbd">Lenses</span> tab, click <span class="kbd">Rapid Pass-Through Chains</span>. The board shows the flagged accounts in red.</li>
-      <li>Press <span class="kbd">&#9654;</span> on the <b>Film Reel</b> bar to replay the money moving, one payment at a time.</li>
-      <li>In <b>Top 5 Keystone Mules</b>, click #1, then <span class="kbd">Simulate Freezing Account</span>.</li>
-      <li>Open <span class="kbd">Evasion Lab</span>, click the 4 tricks, watch FLAT turn MISSED, then click <span class="kbd">Tighten Cypher Rule</span>.</li>
-      <li>Click <span class="kbd">Case 2: Real ICIJ Offshore Leaks</span>, open <span class="kbd">Merger</span>, click <span class="kbd">Merge (:SAME_AS)</span> on the BIGLAND pair.</li>
-      <li>Click <span class="kbd">Seal Case Card (.svg)</span> to save a one-page summary image.</li>
-      <li>Click <span class="kbd">Export SAR (.md)</span> to save the report with the exact query used.</li>
+      <li>In the <span class="kbd">Dataset</span> picker, keep <span class="kbd">IBM AMLworld (Banks)</span>. Wait for the green dot on the <b>nodes &middot; edges &middot; ms</b> badge.</li>
+      <li>On <span class="kbd">Explore</span>, click <span class="kbd">Pass-Through</span> under <b>03 Pattern Finder</b>. Drag <b>Max Hop Delay</b>: the results re-run live.</li>
+      <li>Click the first result, then <span class="kbd">Expand +1 Hop</span> 2 or 3 times to walk outward.</li>
+      <li>Under <b>02 Find Connection</b>, enter <span class="mono">MULE-V01</span> and <span class="mono">MULE-CASH</span>, click <span class="kbd">Trace Path</span>. A <span class="mono">SHORTEST 1</span> query finds the 4-hop chain.</li>
+      <li>Open <span class="kbd">Evasion</span>, click the 4 tricks, watch FLAT turn MISSED, then click <span class="kbd">Tighten Cypher Rule</span>.</li>
+      <li>Switch to <span class="kbd">PaySim (Mobile Money)</span>, then <span class="kbd">Elliptic (Real Bitcoin)</span>, and click <span class="kbd">Hubs</span> on each.</li>
+      <li>Switch to <span class="kbd">ICIJ Offshore (Real Shells)</span>, open <span class="kbd">Merger</span>, click <span class="kbd">Merge (:SAME_AS)</span> on the BIGLAND pair: <b>+9</b>.</li>
+      <li>Choose <span class="kbd">Load Your Own CSV&hellip;</span>, click <span class="kbd">Use Sample CSV</span>, then <span class="kbd">Load Into RelateDB</span>. Save with <span class="kbd">Export SAR</span>.</li>
     </ol>
 
     <div class="cta">
       <a class="btn primary" href="./">Open RedString &rarr;</a>
-      <a class="btn" href="http://127.0.0.1:5173/">Open local dev app (127.0.0.1:5173)</a>
+      <a class="btn" href="http://localhost:5173/">Open local dev app (localhost:5173)</a>
       <span style="font-size:13px;color:var(--muted)">Full written guide: <span class="mono">docs/user-guide.md</span></span>
     </div>
   </section>
@@ -600,7 +657,7 @@
     $('clock').classList.toggle('hide', !ev.delay);
     var lbl = $('lcLbl');
     lbl.textContent = ev.delay ? '52 min later' : '7 min later';
-    lbl.setAttribute('fill', ev.delay ? '#C63D2F' : '#1C201E');
+    lbl.setAttribute('fill', ev.delay ? '#B8291E' : '#141615');
     lbl.setAttribute('x', ev.hop ? '441' : '455');
     var pts = ev.hop ? '70,90 220,150 380,150 501,150 620,150' : '70,90 220,150 380,150 620,150';
     $('glowA').setAttribute('points', pts);
@@ -625,7 +682,7 @@
   renderLab();
 
   /* ---------- Stage 3: entity merger ---------- */
-  var C = { officer: '#B87D22', entity: '#237054', inter: '#5E4B8B' };
+  var C = { officer: '#9E6B1E', entity: '#1E6046', inter: '#141615' };
   var A = { x: 200, y: 150 }, B = { x: 560, y: 150 };
   var leftN = [
     { x: 95, y: 70, t: 'entity' }, { x: 200, y: 50, t: 'entity' }, { x: 300, y: 70, t: 'inter' }, { x: 80, y: 160, t: 'entity' }
@@ -642,7 +699,7 @@
       var c = el('circle', { cx: n.x, cy: n.y, r: 11, fill: C[n.t], 'class': 'island-node' }, nG);
       newNodes.push({ c: c, color: C[n.t] });
     });
-    el('circle', { cx: center.x, cy: center.y, r: 20, fill: C.officer, stroke: '#7A5212', 'stroke-width': 2 }, nG);
+    el('circle', { cx: center.x, cy: center.y, r: 20, fill: C.officer, stroke: '#6E4A14', 'stroke-width': 2 }, nG);
     el('text', { x: center.x, y: center.y + 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: '#fff' }, nG, 'Officer');
   }
   island(A, leftN); island(B, rightN);
@@ -674,13 +731,13 @@
 
   /* ---------- Stage 4: blast radius ---------- */
   var FN = {
-    v1: { x: 50, y: 40, l: 'Victim', c: '#B87D22' }, v2: { x: 50, y: 110, l: 'Victim', c: '#B87D22' },
-    v3: { x: 50, y: 180, l: 'Victim', c: '#B87D22' }, v4: { x: 50, y: 250, l: 'Victim', c: '#B87D22' },
-    hub: { x: 230, y: 115, l: 'Keystone', l2: 'Hub', c: '#C63D2F', r: 30, click: 'hub' },
-    m1: { x: 420, y: 45, l: 'Mule', c: '#33557A' }, m2: { x: 420, y: 115, l: 'Mule', c: '#33557A' }, m3: { x: 420, y: 185, l: 'Mule', c: '#33557A' },
-    leaf: { x: 420, y: 255, l: 'Leaf', l2: 'Mule', c: '#C63D2F', r: 24, click: 'leaf' },
-    c1: { x: 650, y: 80, l: 'Cash-', l2: 'Out', c: '#1C201E' }, c2: { x: 650, y: 200, l: 'Cash-', l2: 'Out', c: '#1C201E' },
-    m4: { x: 230, y: 230, l: 'Mule', c: '#33557A' }
+    v1: { x: 50, y: 40, l: 'Victim', c: '#9E6B1E' }, v2: { x: 50, y: 110, l: 'Victim', c: '#9E6B1E' },
+    v3: { x: 50, y: 180, l: 'Victim', c: '#9E6B1E' }, v4: { x: 50, y: 250, l: 'Victim', c: '#9E6B1E' },
+    hub: { x: 230, y: 115, l: 'Keystone', l2: 'Hub', c: '#B8291E', r: 30, click: 'hub' },
+    m1: { x: 420, y: 45, l: 'Mule', c: '#2A4359' }, m2: { x: 420, y: 115, l: 'Mule', c: '#2A4359' }, m3: { x: 420, y: 185, l: 'Mule', c: '#2A4359' },
+    leaf: { x: 420, y: 255, l: 'Leaf', l2: 'Mule', c: '#B8291E', r: 24, click: 'leaf' },
+    c1: { x: 650, y: 80, l: 'Cash-', l2: 'Out', c: '#141615' }, c2: { x: 650, y: 200, l: 'Cash-', l2: 'Out', c: '#141615' },
+    m4: { x: 230, y: 230, l: 'Mule', c: '#2A4359' }
   };
   var FE = [
     ['v1', 'hub', 'hub'], ['v2', 'hub', 'hub'], ['v3', 'hub', 'hub'],
@@ -701,7 +758,7 @@
   Object.keys(FN).forEach(function (k) {
     var n = FN[k];
     var g = el('g', n.click ? { 'class': 'clickable', role: 'button', tabindex: 0, 'aria-label': 'Freeze ' + n.l + ' ' + (n.l2 || '') } : {}, fNodes);
-    var c = el('circle', { cx: n.x, cy: n.y, r: n.r || 20, fill: n.c, stroke: '#FFFDF8', 'stroke-width': 2 }, g);
+    var c = el('circle', { cx: n.x, cy: n.y, r: n.r || 20, fill: n.c, stroke: '#FFFDF9', 'stroke-width': 2 }, g);
     if (n.l2) {
       el('text', { x: n.x, y: n.y - 2, fill: '#fff' }, g, n.l);
       el('text', { x: n.x, y: n.y + 11, fill: '#fff' }, g, n.l2);
@@ -720,8 +777,8 @@
   };
   function freeze(which) {
     edgeEls.forEach(function (e) { e.el.classList.toggle('cut', !!which && e.cut === which); });
-    nodeEls.hub.c.setAttribute('fill', which === 'hub' ? '#3B82F6' : nodeEls.hub.color);
-    nodeEls.leaf.c.setAttribute('fill', which === 'leaf' ? '#3B82F6' : nodeEls.leaf.color);
+    nodeEls.hub.c.setAttribute('fill', which === 'hub' ? '#1D4ED8' : nodeEls.hub.color);
+    nodeEls.leaf.c.setAttribute('fill', which === 'leaf' ? '#1D4ED8' : nodeEls.leaf.color);
     var f = which ? FREEZE[which] : null;
     $('meterFill').style.width = (f ? f.pct : 0) + '%';
     $('meterVal').textContent = (f ? f.pct : 0) + '%';
@@ -737,19 +794,22 @@
 
   /* ---------- Stage 5: cheat sheet ---------- */
   var HELP = {
-    cases: ['1 · Case buttons', 'Switch between two investigations. Case 1 is a fintech mule ring from the IBM AMLworld benchmark (825 accounts). Case 2 is real ICIJ Offshore Leaks data (640 nodes). Switching reloads everything.'],
-    help: ['2 · Quick Guide and How It Works', 'Quick Guide opens a 4-click start card inside the app. How It Works opens this page in a new tab.'],
-    export: ['3 · Export SAR (.md) and Seal Case Card (.svg)', 'Export SAR saves a Markdown report: case name, active lens, frozen account, merges, and the exact last query with its time. Seal Case Card saves a one-page SVG summary image of the current board.'],
-    lenses: ['4 · Lenses tab', 'Each lens is a saved detective question. Click one and the board shows the accounts it finds. The small number on the right is how many results it has. Case 1 has 5 lenses plus a score table; Case 2 has 4 lenses on real offshore data.'],
-    evasion: ['5 · Evasion Lab tab (Case 1 only)', 'Play the criminal. Four tricks change the ring for real: split into smurfs, insert an extra mule hop, add a 45-minute delay, swap to a burner device. The table shows FLAT rules turning MISSED while GRAPH checks stay CAUGHT. Then click Tighten Cypher Rule. Reset Clean Ring starts over.'],
-    merger: ['6 · Merger tab', 'Lists names that look like the same person or company spelled differently. Merge (:SAME_AS) joins them and shows how many new nodes become reachable. Undo Merge reverses it. Best on Case 2 (BIGLAND, MOSSFON).'],
-    cron: ['7 · Daily Cron tab', 'Explains the nightly scan: 4.15M Parquet rows scanned by DuckDB, 14 proactive alerts, one portable .rl file. It shows the 3 terminal commands to run the scan, query the file, and share it with an AI assistant over MCP. Nothing to click here; it is a reference card.'],
-    csv: ['8 · Bring Your Own Transactions (Case 1, Lenses tab)', 'Drop or upload a CSV with columns from_id, to_id, amount, ts. It loads only in your browser and all 4 detectors run at once. Sample CSV loads a ready-made ring. The download icon saves that sample. IBM Slice switches back to the built-in data.'],
-    reel: ['9 · Film Reel (Case 1)', 'Replays the money in time order. Play, Step one payment, Reset to the full graph, or drag the slider. The readout shows the time, total money moved so far, and step count.'],
-    board: ['10 · Corkboard', 'The graph. Red = flagged account. Blue-gray = account. Gold lines = money. Red dashed lines = a shared phone or IP address (the "red string"). Blue = frozen. Hover a node for its name; click it to open its dossier. Buttons in the corner fit and zoom.'],
-    xray: ['11 · Cypher X-Ray drawer', 'Shows the exact database query behind what you see, how many milliseconds it took, and the raw results. You can edit the query and press Run Cypher. Hide or show it with the Cypher X-Ray button above the board.'],
-    dossier: ['12 · Node Dossier & Freeze Simulator', 'Click any account to see its type and ID. For Case 1 accounts it shows Downstream accounts cut off, Direct transfers cut, and Volume halted. Simulate Freezing Account paints it blue and cuts its links; Unfreeze Account reverses it.'],
-    keystones: ['13 · Top 5 Keystone Mules (Case 1)', 'The flagged accounts whose freeze would cut the most downstream accounts within 3 hops, then the most money. Click one to jump to it on the board.']
+    dataset: ['1 · Dataset picker', 'Pick what to investigate: IBM AMLworld (Banks, simulated, 825 accounts), PaySim (Mobile Money, simulated, 1,123 wallets), Elliptic (Real Bitcoin, 339 transactions), ICIJ Offshore (Real Shells, 640 nodes), or Load Your Own CSV… to open the Column Mapper (16). The badge next to it shows nodes, edges, and load time. Switching resets the board.'],
+    help: ['2 · How It Works and Guide', 'How It Works opens this page in a new tab. Guide opens the "Start Here in 4 Clicks" card inside the app.'],
+    export: ['3 · Seal Card and Export SAR', 'Seal Card saves a one-page .svg case card: the case, the last query, graph size, freeze impact, and merges. Export SAR saves a .md dossier with the selected and frozen node, analyst feedback, merges, the exact last Cypher with its time, and an escalation checklist.'],
+    explore: ['4 · Explore tab', 'The zero-assumption workspace. 3 numbered tools (8, 9, 10) and a Source note that says where the data comes from. No detector runs until you use one.'],
+    merger: ['5 · Merger tab', 'Lists names that look like the same person or company spelled differently. Merge (:SAME_AS) writes a reversible [:SAME_AS] link and a (:Judgment) note, then shows the 3-hop reach gained. Real ICIJ pairs: BIGLAND (+9) and MOSSFON NOMINEES (+10). Undo Merge reverses it.'],
+    evasion: ['6 · Evasion tab (IBM AMLworld)', 'Play the launderer. 4 tricks run as real Cypher writes: split into smurfs, insert an extra mule hop, add a 45-minute delay, swap to a burner device. The table shows 2 FLAT rules turning MISSED while GRAPH checks stay CAUGHT. Tighten Cypher Rule patches the rules. Reset Clean Ring starts over.'],
+    pipeline: ['7 · Pipeline tab', 'A reference card for the nightly scan: 4.15M Parquet rows, 444 ms DuckDB scan, 14 proactive alerts, one 728 KB .rl file. It shows the commands to run the scan, query the .rl file, and serve it to Claude or Cursor over MCP.'],
+    search: ['8 · 01 Search', 'Type part of a name or an ID. Up to 8 matches show. Click one to put that node alone at the center of the board and open its dossier.'],
+    path: ['9 · 02 Find Connection', 'Enter a From ID and a To ID (or click Use selected), then Trace Path. A Cypher SHORTEST 1 query finds the shortest link chain up to 6 hops, in any direction. The chain turns ink-black. If none exists, it says "No connection within 6 hops".'],
+    finder: ['10 · 03 Pattern Finder', 'Pick Pass-Through, Hubs, Cycles, or Auto Risk. Each slider (pass-through %, hop delay, min connections, loop length, loop window, min risk score) is a live Cypher parameter: move it and the top 25 results re-run. On labelled datasets a line shows how many results carry an illicit label. Labels are shown, never used to search.'],
+    reel: ['11 · Film Reel', 'Replays the payments on the board in time order. PLAY / PAUSE, STEP one timestamp, RESET to the full graph, or drag the slider. Shown for transaction data, not for ICIJ ownership links.'],
+    board: ['12 · Investigation board', 'The graph. Solid crimson = flagged by your current search, path, or pattern. Hollow rings = accounts. Ink-black lines = your traced path. Crimson dashed lines = a red string: shared device, shared IP, or a SAME_AS merge. White ring with blue dashes = frozen. Hover for a name, click to open the dossier.'],
+    xray: ['13 · Cypher X-Ray', 'Collapsed by default. The bar shows the last query name and its time in ms. Click it to expand: you see the exact Cypher behind the view, the first 12 result rows, and a Run Cypher button for your own edits.'],
+    dossier: ['14 · Dossier and actions', 'Type, name, and ID of the node you clicked. Expand +1 Hop adds its neighbors to the board. Freeze / Cut Node marks it frozen. Confirm Suspicious and Whitelist Benign write (:Judgment) audit nodes; after Auto Risk, neighbors of a confirmed node get a higher score.'],
+    freeze: ['15 · Freeze Impact', 'What a freeze of this node cuts within 1-3 hops: downstream nodes, direct links, and volume halted (no volume on ICIJ). The Auto Risk Score card also appears here after you run Auto Risk.'],
+    csv: ['16 · CSV Column Mapper', 'Choose Load Your Own CSV… in the picker. Pick a file, drop one, or click Use Sample CSV. 4 dropdowns (Source, Target, Amount, Timestamp) auto-guess headers such as nameOrig, nameDest, amount, and step. The preview shows the first 3 rows with SOURCE / TARGET / AMOUNT / TIME tags. Load Into RelateDB parses up to 20,000 rows in the tab. Nothing is uploaded.']
   };
   var hots = document.querySelectorAll('.hot');
   hots.forEach(function (h) {
