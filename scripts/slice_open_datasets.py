@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """
-Slice real PaySim Mobile Money (6.36M-row Parquet) and real Elliptic Bitcoin (203K-node CSV)
-into compact, faithful RelateDB `.rl` stores + Browser WASM JSON bundles.
-Zero synthetic rings injected. Elliptic publishes no timestamps, so its slice carries none
-(meta.has_timestamps = false) and the app turns time-based signals off for it.
+Slice PaySim Mobile Money (6.36M-row Parquet) into a compact, faithful RelateDB `.rl` store
+and a Browser WASM JSON bundle. Zero synthetic rings injected.
 """
 
 import json
@@ -138,105 +136,6 @@ def slice_paysim(parquet_path: str):
     }
 
 
-def slice_elliptic(raw_dir: str):
-    t0 = time.time()
-    con = duckdb.connect(":memory:")
-    cls_csv = f"{raw_dir}/classes.csv"
-    edg_csv = f"{raw_dir}/edgelist.csv"
-
-    # Pull connected real illicit (class='1') Bitcoin transaction clusters + 1-hop licit/unknown neighbors
-    edges = con.execute(f"""
-        WITH illicit AS (
-            SELECT txId FROM read_csv_auto('{cls_csv}') WHERE class = '1' LIMIT 180
-        ),
-        e1 AS (
-            SELECT e.txId1, e.txId2
-            FROM read_csv_auto('{edg_csv}') e
-            WHERE e.txId1 IN (SELECT txId FROM illicit) OR e.txId2 IN (SELECT txId FROM illicit)
-            LIMIT 450
-        ),
-        n1 AS (
-            SELECT txId1 AS txId FROM e1 UNION SELECT txId2 AS txId FROM e1
-        ),
-        e2 AS (
-            SELECT e.txId1, e.txId2
-            FROM read_csv_auto('{edg_csv}') e
-            WHERE e.txId1 IN (SELECT txId FROM n1) AND e.txId2 IN (SELECT txId FROM n1)
-            LIMIT 350
-        )
-        SELECT DISTINCT txId1, txId2 FROM (SELECT * FROM e1 UNION ALL SELECT * FROM e2)
-        ORDER BY txId1, txId2
-        LIMIT 650
-    """).fetchall()
-
-    tx_ids = set()
-    for a, b in edges:
-        tx_ids.add(int(a))
-        tx_ids.add(int(b))
-
-    id_list = ",".join(str(x) for x in tx_ids)
-    cls_rows = con.execute(f"""
-        SELECT txId, class FROM read_csv_auto('{cls_csv}') WHERE txId IN ({id_list})
-    """).fetchall()
-    cls_map = {str(int(tid)): str(c) for tid, c in cls_rows}
-
-    scan_ms = round((time.time() - t0) * 1000, 1)
-
-    accounts = {}
-    txs = []
-    for idx, (a, b) in enumerate(edges):
-        sa, sb = str(int(a)), str(int(b))
-        if sa == sb:
-            continue
-        for tid in (sa, sb):
-            if tid not in accounts:
-                c = cls_map.get(tid, "unknown")
-                # The class is ground truth only; it never goes into the display name.
-                accounts[tid] = {
-                    "id": tid,
-                    "bank_id": 0,
-                    "holder_name": f"BTC Tx #{tid}",
-                    "account_age_days": 100,
-                    "is_laundering_ground_truth": c == "1",
-                    "total_in": 0.0,
-                    "total_out": 0.0,
-                }
-        # Bitcoin UTXO flow edge (unit flow = 1.0 BTC proxy since raw edgelist has no USD column)
-        accounts[sa]["total_out"] += 1.0
-        accounts[sb]["total_in"] += 1.0
-        # No ts: the Elliptic edge list has no time per edge, and an invented one would feed fake time signals.
-        txs.append({
-            "tx_id": f"BTC-{idx+1:05d}",
-            "from_id": sa,
-            "to_id": sb,
-            "amount": 1.0,
-            "currency": "BTC-FLOW",
-            "payment_format": "Bitcoin-UTXO",
-            "is_laundering": accounts[sa]["is_laundering_ground_truth"] or accounts[sb]["is_laundering_ground_truth"],
-        })
-
-    return {
-        "meta": {
-            "case_id": "CASE-ELLIPTIC-BTC-001",
-            "title": "Elliptic Bitcoin Transaction Graph (Real Blockchain Data)",
-            "source_parquet": "elliptic_txs_edgelist.csv + classes.csv",
-            "total_parquet_rows_scanned": 234355,
-            "duckdb_scan_ms": scan_ms,
-            "account_count": len(accounts),
-            "tx_count": len(txs),
-            "ground_truth_laundering_txs": sum(1 for t in txs if t["is_laundering"]),
-            "has_timestamps": False,
-            "synthetic_infra_note": "Real Bitcoin transaction graph from Elliptic (class 1 = illicit, class 2 = licit, rest unknown). Edges are UTXO output-to-input flows. Elliptic publishes no per-edge time or amount: time-based signals and the Film Reel are off, and every edge carries a 1.0 placeholder amount.",
-            "generated_at": datetime.now(timezone.utc).isoformat(),
-        },
-        "accounts": list(accounts.values()),
-        "transactions": txs,
-        "devices": [],
-        "ips": [],
-        "infra_links": [],
-    }
-
-
 def materialize_rl(bundle: dict, out_rl: Path):
     if out_rl.exists():
         out_rl.unlink()
@@ -268,11 +167,6 @@ def main():
     Path("web/public/data/paysim_case.json").write_text(json.dumps(ps), encoding="utf-8")
     materialize_rl(ps, Path("data/cases/paysim_case.rl"))
     print(f"PaySim OK: {ps['meta']['account_count']} accounts, {ps['meta']['tx_count']} txs ({ps['meta']['duckdb_scan_ms']}ms)")
-
-    el = slice_elliptic("data/raw/elliptic")
-    Path("web/public/data/elliptic_case.json").write_text(json.dumps(el), encoding="utf-8")
-    materialize_rl(el, Path("data/cases/elliptic_case.rl"))
-    print(f"Elliptic OK: {el['meta']['account_count']} real BTC nodes, {el['meta']['tx_count']} real edges ({el['meta']['duckdb_scan_ms']}ms)")
 
 
 if __name__ == "__main__":
