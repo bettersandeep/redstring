@@ -493,7 +493,7 @@ relate --snapshot-format markdown --markdown-body-properties text -d data/cases/
 The demo scan writes `data/cases/mule_daily_case.rl`, `data/cases/daily_digest.md`, the `data/cases/sar-vault/` notes, and the browser data `web/public/data/mule_case.json`.
 The IBM data covers 2022-09-01 to 2022-09-14.
 Use `--window-hours` 10 or more to keep the synthetic test rings.
-`scripts/slice_open_datasets.py` rebuilds the PaySim and Elliptic `.rl` files and browser bundles.
+`scripts/slice_open_datasets.py` rebuilds the PaySim `.rl` file and browser bundle.
 The scan is a manual command, not a scheduled job, because it needs the raw IBM Parquet file, which is not in the repo.
 CI (`.github/workflows/ci.yml`) builds the web app and runs `npm run check` and `verify_all.py` on every push.
 
@@ -510,7 +510,7 @@ relate serve --read-only --database data/cases/mule_daily_case.rl --mcp stdio
 # HTTP on http://127.0.0.1:7475/mcp
 scripts/start_mcp.sh                                    # IBM mule case
 scripts/start_mcp.sh data/cases/icij_offshore_case.rl   # ICIJ case
-scripts/start_mcp.sh data/cases/elliptic_case.rl        # Elliptic Bitcoin case
+scripts/start_mcp.sh data/cases/agent_roundtrip_case.rl # IBM case after the analyst + agent session
 ```
 
 Client configuration and example prompts are in [`mcp-guide.md`](mcp-guide.md).
@@ -523,7 +523,7 @@ The database runs inside your browser tab (RelateDB WASM).
 CSV files are parsed in the browser and are never uploaded.
 
 **Is the data real?**
-Elliptic and ICIJ are 100% real public data.
+ICIJ is 100% real public data.
 IBM AMLworld and PaySim are simulated benchmarks with fraud labels.
 The device, IP, and name-variant links in IBM AMLworld are synthetic and marked `synthetic: true`.
 So are the 13 planted calibration accounts (`MULE-*`, `CYCLE-*`) and their transfers; the app tags them **PLANTED CALIBRATION RING**.
