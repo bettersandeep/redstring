@@ -142,7 +142,7 @@ The **Dataset** picker has 5 choices:
 | Choice | What loads | Real or simulated |
 |---|---|---|
 | **IBM AMLworld (Banks)** | One 24h window of the 4.15M-row IBM AMLworld `HI-Small` Parquet: 825 accounts and 855 payments, plus synthetic device and IP links and a planted mule ring (`MULE-*`). | Simulated benchmark with laundering labels. The device, IP, and name-variant links are synthetic. |
-| **PaySim (Mobile Money)** | A slice of the 6.36M-row PaySim log: 1,123 wallets and merchants and 807 transfers and cash-outs, built around 220 fraud transfers. | Simulated from real mobile-money logs, with fraud labels. |
+| **PaySim (Mobile Money)** | A slice of the 6.36M-row PaySim log: 1,535 wallets and merchants and 1,092 transfers and cash-outs, built around 220 fraud transfers plus every real 2-hop chain that touches fraud. | Simulated from real mobile-money logs, with fraud labels. |
 | **Elliptic (Real Bitcoin)** | 339 real Bitcoin transactions and 263 flow links, built around illicit transactions. Each link counts as 1 (the source has no amounts). | 100% real blockchain data, with illicit / licit / unknown labels. |
 | **ICIJ Offshore (Real Shells)** | 640 nodes (486 shell entities, 118 officers, 36 intermediaries) and 600 ownership links. | 100% real public records. No fraud labels. |
 | **Load Your Own CSV…** | Opens the Column Mapper. See [section 13](#13-load-your-own-csv-column-mapper). | Your data, read only in this tab. |

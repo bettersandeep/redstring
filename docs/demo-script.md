@@ -36,7 +36,7 @@ All numbers below come from the current data bundles, `data/cases/daily_digest.m
 **Action:** In the picker, choose **PaySim (Mobile Money)**. Click **Hubs**. Point at the result line **"12 of 25 are labelled illicit"**.
 
 **Voiceover:**
-> Same investigator, a different world: 6.36 million PaySim mobile-money rows, sliced to 807 transfers.
+> Same investigator, a different world: 6.36 million PaySim mobile-money rows, sliced to 1,092 transfers.
 > Hubs at 5 or more counterparties: 12 of the top 25 carry a fraud label. Labels are only shown after the search, never used by it.
 
 **Action:** Choose **Elliptic (Real Bitcoin)**. Click **Hubs**, click the top hub, click **Expand +1 Hop**. Press **PLAY** on the **Film Reel**.
