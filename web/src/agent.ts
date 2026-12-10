@@ -1,6 +1,6 @@
 // Live investigator agent: Claude with the same three tools as the Relate MCP server, run against the in-browser Relate store.
 import type Anthropic from '@anthropic-ai/sdk';
-import skill from '../../skills/redstring-investigator/SKILL.md?raw';
+import skill from './generated/skill';
 import { runTool, type AgentEngine } from './agentTools';
 
 export const AGENT_MODEL = 'claude-opus-5-5';
