@@ -30,6 +30,7 @@ import {
   type TxRow,
   type WalkResult,
 } from './relateEngine';
+import bench from './generated/reactive_benchmark.json';
 
 type SideTab = 'explore' | 'merger' | 'evasion' | 'pipeline';
 type FinderMode = PatternMode | 'risk';
@@ -114,6 +115,13 @@ const datasetLabel = (key: DatasetKey, fileName: string | null) =>
     : key === 'case'
       ? `Case · ${fileName ?? ''}`
       : DATASETS.find((d) => d.key === key)!.label;
+
+/** extract_case.py defaults (scripts/extract_case.py argparse); keep in step if those change. */
+const EXTRACT_HOPS = 3;
+const EXTRACT_MAX_DEGREE = 200;
+/** Half-even, so 0.9825 reads 98.2% exactly as reactive_benchmark.md (Python) prints it. */
+const pct = (v: number, d = 1) =>
+  new Intl.NumberFormat('en-US', { style: 'percent', minimumFractionDigits: d, maximumFractionDigits: d, roundingMode: 'halfEven' } as Intl.NumberFormatOptions).format(v);
 
 const PIPELINE_CLI = [
   ['01 Carve a capped case around a seed', 'python3 scripts/extract_case.py \\\n  --seed <ACC> --hops 3 --max-degree 200'],
@@ -1140,11 +1148,35 @@ export function App() {
                     and RedString investigates it <strong>locally</strong>. Analyst decisions flow back to SQL.
                   </p>
                   <div className="figures">
-                    <Figure value="4.15M+" label="Rows per scan (~1.1 days)" />
-                    <Figure value="<450 ms" label="DuckDB triage scan" />
-                    <Figure value="3 hops" label="Case radius around a seed" />
-                    <Figure value="≤200" label="Supernode degree cap" />
+                    {typeof caseMeta?.total_parquet_rows_scanned === 'number' && (
+                      <Figure value={Number(caseMeta.total_parquet_rows_scanned).toLocaleString('en-US')} label="Rows scanned for this dataset" />
+                    )}
+                    {typeof caseMeta?.duckdb_scan_ms === 'number' && (
+                      <Figure value={`${Math.round(caseMeta.duckdb_scan_ms)} ms`} label="DuckDB scan for this dataset" />
+                    )}
+                    <Figure value={`${EXTRACT_HOPS} hops`} label="extract_case.py case radius" />
+                    <Figure value={`≤${EXTRACT_MAX_DEGREE}`} label="extract_case.py supernode cap" />
                   </div>
+                </section>
+
+                <section className="section">
+                  <div className="section-label">
+                    Reactive Benchmark <span className="aside">{bench.n_seeds} seeds · {bench.days_covered} days</span>
+                  </div>
+                  <p className="prose">
+                    Start from one known laundering account, expand 2 hops forward in time, and count how much of its ring an
+                    analyst sees. Random picks with the same review budget are the baseline.
+                  </p>
+                  <div className="figures">
+                    <Figure value={bench.methods.redstring.mean_accounts_to_review} label="Accounts to review per case" />
+                    <Figure value={pct(bench.methods.redstring.recall_mean)} label="Ring recall, RedString" />
+                    <Figure value={pct(bench.methods.random_budget.recall_mean)} label="Ring recall, random at same budget" />
+                    <Figure value={`${bench.methods.redstring.lift_mean}×`} label={`Precision lift over ${pct(bench.account_base_rate, 2)} base rate`} />
+                  </div>
+                  <p className="note">
+                    IBM AMLworld HI-Small is simulated. {bench.parquet_rows.toLocaleString('en-US')} rows, {bench.accounts.toLocaleString('en-US')} accounts. Labels pick seeds and
+                    score results only; the expansion never reads them. Full table: <span className="mono">data/cases/reactive_benchmark.md</span>.
+                  </p>
                 </section>
 
                 <section className="section">
@@ -1166,9 +1198,9 @@ export function App() {
                       <em>Export Labels (.csv)</em> sends analyst decisions back to SQL whitelists and ML training.
                     </dd>
                   </dl>
-                  {typeof caseMeta?.duckdb_scan_ms === 'number' && (
+                  {typeof caseMeta?.rows_in_window === 'number' && (
                     <p className="note">
-                      This case: <span className="mono">{Number(caseMeta.rows_in_window ?? 0).toLocaleString()}</span> rows in window,
+                      This case: <span className="mono">{Number(caseMeta.rows_in_window).toLocaleString('en-US')}</span> rows in window,
                       DuckDB <span className="mono">{caseMeta.duckdb_scan_ms}{'\u00a0'}ms</span>,{' '}
                       <span className="mono">{caseMeta.account_count ?? '?'}</span> accounts carved.
                     </p>
