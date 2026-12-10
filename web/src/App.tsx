@@ -118,8 +118,8 @@ interface Bridge {
   bundle_reach_after?: { a: number; b: number };
 }
 
-const FINDINGS_URL = 'https://github.com/bettersandeep/redstring/blob/main/data/findings/spelling-bridges.md';
-/** Hand-checked precision sample from data/findings/spelling-bridges.md, used when the bundle meta does not carry it. */
+const FINDINGS_URL = 'https://github.com/bettersandeep/redstring/blob/main/data/findings/spelling-bridges-judgments.csv';
+/** Hand-checked precision sample from data/findings/spelling-bridges-judgments.csv, used when the bundle meta does not carry it. */
 const PRECISION_SAMPLE = { same: 46, judged: 50 };
 /** The strongest real bridge: QUANTOCK LIMITED, Panama Papers 10076801 and Pandora Papers 240024102. */
 const DEMO_BRIDGE = { a: '10076801', b: '240024102' };
@@ -191,7 +191,7 @@ const datasetLabel = (key: DatasetKey, fileName: string | null) =>
 /** extract_case.py defaults (scripts/extract_case.py argparse); keep in step if those change. */
 const EXTRACT_HOPS = 3;
 const EXTRACT_MAX_DEGREE = 200;
-/** Half-even, so 0.9825 reads 98.2% exactly as reactive_benchmark.md (Python) prints it. */
+/** Half-even, so 0.9825 reads 98.2% exactly as reactive_benchmark.py prints it. */
 const pct = (v: number, d = 1) =>
   new Intl.NumberFormat('en-US', { style: 'percent', minimumFractionDigits: d, maximumFractionDigits: d, roundingMode: 'halfEven' } as Intl.NumberFormatOptions).format(v);
 
@@ -1465,7 +1465,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                     </span>{' '}
                     likely the same party. Each bridge is a candidate, not a proven identity.{' '}
                     <a className="text-link" href={FINDINGS_URL} target="_blank" rel="noopener">
-                      Method and sample
+                      Hand-checked sample
                     </a>
                     .
                   </p>
@@ -1546,7 +1546,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                   </div>
                   <p className="note">
                     IBM AMLworld HI-Small is simulated. {bench.parquet_rows.toLocaleString('en-US')} rows, {bench.accounts.toLocaleString('en-US')} accounts. Labels pick seeds and
-                    score results only; the expansion never reads them. Full table: <span className="mono">data/cases/reactive_benchmark.md</span>.
+                    score results only; the expansion never reads them. Full table: <span className="mono">data/cases/reactive_benchmark.json</span>.
                   </p>
                 </section>
 
@@ -1577,7 +1577,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                     </p>
                   )}
                   <p className="note">
-                    Blind evaluation results are in <span className="mono">data/cases/blind_digest.md</span>. No accuracy claim is
+                    Blind evaluation results are in <span className="mono">data/cases/blind_case.json</span>. No accuracy claim is
                     made here.
                   </p>
                 </section>
