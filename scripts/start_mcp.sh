@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Serve a RedString case file over MCP (streamable HTTP) on 127.0.0.1:7475.
+# Serve a RedString case file over MCP (streamable HTTP) on 127.0.0.1:7475, read-only.
+# A shared case file is never written by an agent. To let an agent stamp (:Judgment) nodes,
+# serve a copy without --read-only (see docs/mcp-guide.md).
 # Usage: scripts/start_mcp.sh [case.rl]   (default: data/cases/mule_daily_case.rl)
 #        scripts/start_mcp.sh data/cases/icij_offshore_case.rl
 set -euo pipefail
@@ -18,5 +20,5 @@ if [[ ! -e "$DB" ]]; then
   exit 1
 fi
 
-echo "Serving $DB over MCP at http://127.0.0.1:7475/mcp (basic auth; token is written to $DB.auth-token)"
-exec "$RELATE" serve --database "$DB" --mcp 7475
+echo "Serving $DB read-only over MCP at http://127.0.0.1:7475/mcp (basic auth; token is written to $DB.auth-token)"
+exec "$RELATE" serve --read-only --database "$DB" --mcp 7475
