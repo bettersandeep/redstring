@@ -4,6 +4,9 @@ import { readFileSync } from 'node:fs';
 import { initSync } from '@relate/relate-wasm';
 import { RedStringEngine, isAgentActor } from './relateEngine';
 import { runTool, type AgentEngine } from './agentTools';
+import skill from './generated/skill';
+
+assert.equal(skill, readFileSync('../skills/redstring-investigator/SKILL.md', 'utf8'), 'src/generated/skill.ts is stale: run npm run gen:skill');
 
 initSync({ module: readFileSync('node_modules/@relate/relate-wasm/relate_bg.wasm') });
 const engine = new RedStringEngine();
