@@ -1,4 +1,4 @@
-// Run: npm run check. Hubs and Cycles run per account and split into buckets on large graphs (runBucketed):
+// Run: npm run check. Pass-Through, Hubs and Cycles run per account and split into buckets on large graphs (runBucketed):
 // a split run must give the rows of a one-statement run.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -16,6 +16,8 @@ for (const f of ['mule', 'icij']) {
   else engine.loadMuleBundle(bundle);
   engine.ensureIndexes();
   const cases: Array<[PatternMode, PatternParams]> = [
+    ['passthrough', P],
+    ['passthrough', { ...P, minPassPct: 50, maxDelayMin: 240 }],
     ['hubs', { ...P, minConnections: 2 }],
     ['hubs', { ...P, minConnections: 10 }],
     ['cycles', { ...P, maxLoopHops: 2, loopWindowMin: 15 }],

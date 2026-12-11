@@ -1182,18 +1182,32 @@ RETURN [n IN nodes(p) | n.id] AS ids, length(p) AS hops`,
     if (mode === 'passthrough') {
       title = timed ? `Pass-Through ≥ ${p.minPassPct}%, ≤ ${p.maxDelayMin} min` : `Pass-Through ≥ ${p.minPassPct}%`;
       params = { minRatio: p.minPassPct / 100, maxDelay: p.maxDelayMin * 60 };
-      cypher = `MATCH (s)-[i${F}]->(a)-[o${F}]->(d)
-WHERE NOT s:Judgment AND NOT a:Judgment AND s.id <> d.id
-  AND coalesce(o.ts, 0) >= coalesce(i.ts, 0) AND coalesce(o.ts, 0) - coalesce(i.ts, 0) <= $maxDelay
-WITH a, count(*) AS relays, min(coalesce(o.ts, 0) - coalesce(i.ts, 0)) AS fastest
-MATCH (a)<-[i2${F}]-(x) WHERE NOT x:Judgment
-WITH a, relays, fastest, sum(coalesce(i2.amount, 1)) AS total_in
-MATCH (a)-[o2${F}]->(y) WHERE NOT y:Judgment
-WITH a, relays, fastest, total_in, sum(coalesce(o2.amount, 1)) AS total_out
-WITH a, relays, fastest, total_in, total_out, toFloat(total_out) / total_in AS ratio
+      // Per account, like Hubs. Each account's inbound and outbound transfers are read once, as lists; the relay
+      // pairs (inbound then outbound within $maxDelay, to another party) are counted over the lists. Matching a
+      // pattern per pair re-reads the outbound transfers for every inbound one: 2.5 times slower on a 2M-transfer graph.
+      // ponytail: inbound x outbound comparisons per account (about 90 s on 2M transfers); count in time order
+      // with two moving indexes over sorted lists if that must get faster.
+      cypher = `MATCH (a) WHERE id(a) % $buckets = $bucket AND NOT a:Judgment
+  AND EXISTS { (a)<-[${F}]-() } AND EXISTS { (a)-[${F}]->() }
+CALL (a) {
+  MATCH (s)-[i${F}]->(a) WHERE NOT s:Judgment
+  RETURN sum(coalesce(i.amount, 1)) AS total_in, collect(coalesce(i.ts, 0)) AS its, collect(s.id) AS iss
+}
+CALL (a) {
+  MATCH (a)-[o${F}]->(d) WHERE NOT d:Judgment
+  RETURN sum(coalesce(o.amount, 1)) AS total_out, collect(coalesce(o.ts, 0)) AS ots, collect(d.id) AS ods
+}
+WITH a, its, iss, ots, ods, toFloat(total_out) / total_in AS ratio
 WHERE ratio >= $minRatio AND ratio <= 1.1
-${head}, relays, fastest, round(ratio * 100) AS pct
-ORDER BY relays DESC, ratio DESC LIMIT 25`;
+WITH a, ratio, [k IN range(0, size(ots) - 1) |
+  [j IN range(0, size(its) - 1) WHERE its[j] <= ots[k] AND ots[k] - its[j] <= $maxDelay AND iss[j] <> ods[k] | ots[k] - its[j]]] AS gaps
+WITH a, ratio, reduce(n = 0, g IN gaps | n + size(g)) AS relays,
+     reduce(m = null, g IN gaps | reduce(mm = m, x IN g | CASE WHEN mm IS NULL OR x < mm THEN x ELSE mm END)) AS fastest
+WHERE relays > 0
+${head}, relays, fastest, round(ratio * 100) AS pct, ratio
+ORDER BY relays DESC, ratio DESC, a.id LIMIT 25`;
+      // ratio is at most 1.1, so relays * 10 + ratio ranks by relays first, then by ratio, as the ORDER BY does.
+      rank = (r) => num(r.relays) * 10 + num(r.ratio);
       const relays = (r: Record<string, unknown>) => `${num(r.relays)} relay${num(r.relays) === 1 ? '' : 's'}`;
       fmt = (r) => [`${num(r.pct)}%`, timed ? `${relays(r)} · fastest ${Math.round(num(r.fastest) / 60)} min` : relays(r)];
     } else if (mode === 'hubs') {
