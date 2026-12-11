@@ -23,6 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from case_to_rl import materialize  # noqa: E402
+from csv_to_rl import convert  # noqa: E402
 from daily_mule_scan import DETECTORS, RELATE_BIN  # noqa: E402
 import blind_triage_v2  # noqa: E402
 from rl_to_case import read_case  # noqa: E402
@@ -39,6 +40,8 @@ ROUNDTRIP = {
     "mule": (ROOT / "web/public/data/mule_case.json", "MULE-HUB1", "MULE-L2B"),
     "icij": (ROOT / "web/public/data/icij_case.json", "12177699", None),
 }
+PAYMENTS_CSV = ROOT / "data/demo/demo_payments.csv"
+PAYMENTS_RL = ROOT / "data/cases/demo_payments.rl"
 AGENT_RL = ROOT / "data/cases/agent_roundtrip_case.rl"
 AGENT_JSON = ROOT / "data/cases/agent_roundtrip_case.json"
 AGENT_Q = ("MATCH (j:Judgment)-[:DECIDED]->(t {id: 'MULE-HUB1'}) WHERE j.actor IN ['analyst', 'agent:claude'] "
@@ -194,7 +197,7 @@ def main():
         print(f"FAIL relate CLI not found at {RELATE_BIN}")
         return 1
 
-    print(f"[1/7] {MULE_RL.relative_to(ROOT)}")
+    print(f"[1/8] {MULE_RL.relative_to(ROOT)}")
     mule_links = []
     if require_file(MULE_RL):
         for name, q in DETECTORS.items():
@@ -203,12 +206,12 @@ def main():
         for name, q in MULE_SEMANTIC_QUERIES.items():
             check(name, MULE_RL, q, ["--read-only"])
 
-    print(f"[2/7] {ICIJ_RL.relative_to(ROOT)}")
+    print(f"[2/8] {ICIJ_RL.relative_to(ROOT)}")
     if require_file(ICIJ_RL):
         for name, q in ICIJ_QUERIES.items():
             check(name, ICIJ_RL, q, ["--read-only"])
 
-    print(f"[3/7] {VAULT.relative_to(ROOT)} (Relate Markdown Vault)")
+    print(f"[3/8] {VAULT.relative_to(ROOT)} (Relate Markdown Vault)")
     if require_file(VAULT):
         vault_links = check("vault_judgment_decided_account", VAULT, JUDGMENT_Q, VAULT_FLAGS)
         if [tuple(r.values()) for r in vault_links] != [tuple(r.values()) for r in mule_links]:
@@ -217,19 +220,19 @@ def main():
         else:
             print(f"  PASS vault_matches_rl: {len(vault_links)} Judgment->Account links identical to .rl")
 
-    print(f"[4/7] {BLIND_RL.relative_to(ROOT)} (blind risk scan)")
+    print(f"[4/8] {BLIND_RL.relative_to(ROOT)} (blind risk scan)")
     if require_file(BLIND_RL):
         for name, q in BLIND_QUERIES.items():
             check(name, BLIND_RL, q, ["--read-only"])
 
-    print(f"[5/7] {EXTRACT_RL.relative_to(ROOT)} (seed-to-case extract)")
+    print(f"[5/8] {EXTRACT_RL.relative_to(ROOT)} (seed-to-case extract)")
     if require_file(EXTRACT_RL):
         for name, q in EXTRACT_QUERIES.items():
             check(name, EXTRACT_RL, q, ["--read-only"])
 
-    print("[6/7] blind triage v2 (label isolation + results JSON)")
+    print("[6/8] blind triage v2 (label isolation + results JSON)")
     check_blind_v2()
-    print("[7/7] case JSON -> .rl -> case JSON round trip (judgments + [:SAME_AS])")
+    print("[7/8] case JSON -> .rl -> case JSON round trip (judgments + [:SAME_AS])")
     for name, (src, target, same_as) in ROUNDTRIP.items():
         if require_file(src):
             check_roundtrip(name, src, target, same_as)
@@ -240,6 +243,17 @@ def main():
         else:
             failures.append("agent_roundtrip_json_matches_rl")
             print("  FAIL agent_roundtrip_json_matches_rl: rerun scripts/rl_to_case.py")
+
+    print(f"[8/8] {PAYMENTS_RL.relative_to(ROOT)} (synthetic payments, same graph as the browser's CSV import)")
+    if require_file(PAYMENTS_CSV) and require_file(PAYMENTS_RL):
+        with tempfile.TemporaryDirectory() as tmp:
+            want = list(convert(PAYMENTS_CSV, Path(tmp) / "a.csv", Path(tmp) / "s.csv"))[:2]
+        got = query(PAYMENTS_RL, "MATCH (a:Account) WITH count(a) AS n MATCH ()-[t:SENT]->() RETURN n, count(t) AS e", ["--read-only"])
+        if got and [got[0]["n"], got[0]["e"]] == want:
+            print(f"  PASS demo_payments_matches_csv: {want[0]} accounts, {want[1]} transfers")
+        else:
+            failures.append("demo_payments_matches_csv")
+            print(f"  FAIL demo_payments_matches_csv: .rl {got}, CSV {want}; rerun scripts/csv_to_rl.py")
 
     if failures:
         print(f"\nFAILED {len(failures)} check(s): {', '.join(failures)}")
