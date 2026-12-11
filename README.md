@@ -378,6 +378,14 @@ Any MCP client (Claude Code, Claude Desktop, Cursor) can open a case file read-o
 
 Leave out `"--read-only"` on a copy to give the agent `write_cypher` for judgments.
 
+## Prior work
+
+None.
+RedString was started on 2026-12-09, inside the contest period, and every line in this repo was written during it.
+It reuses no earlier code of the author's.
+It depends on these open-source libraries: Relate (`@relate/relate-wasm`, the `relate` CLI), React, Cytoscape.js, Transformers.js (`@huggingface/transformers`) with the `all-MiniLM-L6-v2` model, Vite, DuckDB and PyArrow.
+The datasets are listed under [Licenses and attribution](#licenses-and-attribution).
+
 ## Licenses and attribution
 
 The code is [MIT](LICENSE). The MIT license does not cover the third-party data; each slice keeps the license of its source. Licenses were checked on 2026-12-10.
