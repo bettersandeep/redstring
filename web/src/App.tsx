@@ -73,10 +73,10 @@ interface CsvModal {
 }
 
 const DATASETS: Array<{ key: Exclude<DatasetKey, 'custom' | 'case'>; label: string; file: string; rl: string; labelled: boolean }> = [
-  { key: 'atlas', label: 'ICIJ Bridge Atlas (full leak graph)', file: 'bridge_atlas.json', rl: 'icij_full.rl', labelled: false },
-  { key: 'icij', label: 'ICIJ Offshore (Real Shells)', file: 'icij_case.json', rl: 'icij_offshore_case.rl', labelled: false },
   { key: 'ibm', label: 'IBM AMLworld (Banks)', file: 'mule_case.json', rl: 'mule_daily_case.rl', labelled: true },
   { key: 'paysim', label: 'PaySim (Mobile Money)', file: 'paysim_case.json', rl: 'paysim_case.rl', labelled: true },
+  { key: 'atlas', label: 'ICIJ Bridge Atlas (full leak graph)', file: 'bridge_atlas.json', rl: 'icij_full.rl', labelled: false },
+  { key: 'icij', label: 'ICIJ Offshore (Real Shells)', file: 'icij_case.json', rl: 'icij_offshore_case.rl', labelled: false },
 ];
 
 const LOAD_CSV = '__load_csv';
@@ -165,7 +165,7 @@ const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
 
 const initialDataset = (): DatasetKey => {
   const saved = localStorage.getItem(DATASET_KEY);
-  return DATASETS.some((d) => d.key === saved) ? (saved as DatasetKey) : 'atlas';
+  return DATASETS.some((d) => d.key === saved) ? (saved as DatasetKey) : 'ibm';
 };
 
 /** Hops that actually moved the cursor; only the final step can have no chosen edge. */
@@ -494,6 +494,8 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     const first = agents.find((j) => (j.cites ?? []).length > 1);
     if (first) await showCites(first);
     // The Atlas opens on its headline: one company filed in two leaks, with no link between the records.
+    // IBM opens on the case: the reported account and its planted mule ring.
+    else if (key === 'ibm') await showView({ focus: RING_IDS, flagged: RING_IDS, path: [] });
     else if (key === 'atlas') await showView({ focus: [DEMO_BRIDGE.a, DEMO_BRIDGE.b], flagged: [DEMO_BRIDGE.a, DEMO_BRIDGE.b], path: [] });
   }
 
@@ -2402,17 +2404,13 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
               CLOSE ×
             </button>
             <div className="guide-eyebrow">Quick Guide</div>
-            <h2 id="guide-title" className="guide-title">One Company, Two Leaks, No Link</h2>
+            <h2 id="guide-title" className="guide-title">One Reported Account, a Hidden Ring</h2>
             <p className="guide-lede">
-              The whole ICIJ Offshore Leaks database, 2,016,521 nodes, fits in one Relate file. RedString found 749 strong spelling bridges in it
-              that ICIJ never linked. This tab runs Relate itself: nothing leaves the browser.
+              A fraud account is reported. RedString follows its money through the mule ring to the cash-out, with Relate running inside this tab:
+              nothing leaves the browser.
             </p>
             <div className="guide-runs">
-              <button className="guide-run primary" onClick={() => void runIcijDemo()}>
-                <span className="guide-run-title">Real data: join two islands</span>
-                <span className="guide-run-sub">QUANTOCK LIMITED is in the Panama Papers and the Pandora Papers, unlinked. One [:SAME_AS] edge joins them.</span>
-              </button>
-              <button className="guide-run" onClick={() => void runRingDemo()}>
+              <button className="guide-run primary" onClick={() => void runRingDemo()}>
                 <span className="guide-run-title">Why flat rules miss it</span>
                 <span className="guide-run-sub">Two attacks beat the bank rules on a planted ring. Auto-Walk still follows the money, hop by hop.</span>
               </button>
@@ -2425,6 +2423,10 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
               >
                 <span className="guide-run-title">Ask the local agent</span>
                 <span className="guide-run-sub">Connect local Ollama or a self-hosted vLLM endpoint. Runs Cypher on this graph with zero cloud egress and stamps a judgment.</span>
+              </button>
+              <button className="guide-run" onClick={() => void runIcijDemo()}>
+                <span className="guide-run-title">Real data: join two islands</span>
+                <span className="guide-run-sub">QUANTOCK LIMITED is in the Panama Papers and the Pandora Papers, unlinked. One [:SAME_AS] edge joins them, in a 2,016,521-node graph.</span>
               </button>
             </div>
             <ol className="guide-steps">
