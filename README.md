@@ -67,6 +67,22 @@ Its Cypher runs on the case loaded in the tab:
 
 Tool execution is checked in CI against a real Relate engine ([`web/src/agent.check.ts`](web/src/agent.check.ts)).
 
+**Run it yourself.**
+Provider: [Ollama](https://ollama.com) or any OpenAI-compatible server.
+Model: `qwen3:14b` (about 9 GB; tested on a 24 GB Mac, 2 to 3 minutes per question).
+No API key.
+
+```bash
+ollama pull qwen3:14b
+# Quit the Ollama app first, so this server can use port 11434.
+OLLAMA_ORIGINS="https://redstring-liart.vercel.app" ollama serve
+```
+
+Then open the **Agent** tab, keep the endpoint `http://localhost:11434/v1`, click **Connect**, and pick a suggested question.
+On **IBM AMLworld (Banks)**, "Follow the money out of MULE-HUB1" traced `MULE-HUB1 → MULE-L2A → MULE-L3 → MULE-CASH` and stamped a cited judgment in 2 of 2 test runs.
+`qwen3:8b` also runs the tools but made up a hop in our test; on the QUANTOCK question both local models stopped after one query and missed the name, date and shared-officer evidence.
+No local model? **Open Real Agent Session (Claude over MCP)** in the dataset picker shows a recorded run.
+
 ### Over MCP, recorded
 
 Source: [`docs/mcp-session.md`](docs/mcp-session.md), two complete, unedited Claude Code sessions recorded on 2026-12-10, and the resulting case file [`data/cases/agent_roundtrip_case.json`](data/cases/agent_roundtrip_case.json).

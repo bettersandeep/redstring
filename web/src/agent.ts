@@ -5,7 +5,7 @@ import skill from './generated/skill';
 import { runTool, type AgentEngine } from './agentTools';
 
 export const DEFAULT_LOCAL_ENDPOINT = 'http://localhost:11434/v1';
-export const DEFAULT_LOCAL_MODEL = 'qwen3:8b';
+export const DEFAULT_LOCAL_MODEL = 'qwen3:14b';
 const MAX_TURNS = 12;
 
 export type AgentEvent =
