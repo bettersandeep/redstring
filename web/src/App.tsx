@@ -80,6 +80,9 @@ const DATASETS: Array<{ key: Exclude<DatasetKey, 'custom' | 'case'>; label: stri
 ];
 
 const LOAD_CSV = '__load_csv';
+/** The synthetic payments demo: scripts/make_demo_payments.py output, loaded through the same CSV import. */
+const PAYMENTS = '__payments';
+const PAYMENTS_CSV = 'demo_payments.csv';
 const OPEN_CASE = '__open_case';
 const AGENT_SESSION_CASE = '__agent_session_case';
 const DATASET_KEY = 'redstring-dataset';
@@ -207,7 +210,9 @@ const MODES: Array<[FinderMode, string]> = [
 
 const datasetLabel = (key: DatasetKey, fileName: string | null) =>
   key === 'custom'
-    ? `Your CSV · ${fileName ?? ''}`
+    ? fileName === PAYMENTS_CSV
+      ? 'Synthetic Payments (199k transfers)'
+      : `Your CSV · ${fileName ?? ''}`
     : key === 'case'
       ? `Case · ${fileName ?? ''}`
       : DATASETS.find((d) => d.key === key)!.label;
@@ -595,7 +600,8 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     const { run, blast } = await engine.freezeBlast(node.id);
     setFreezeMetrics(blast);
     setNodeJudgments(await engine.judgments(node.id));
-    record(run);
+    // The headline names the account; the X-Ray still shows the blast-radius query behind the dossier.
+    record({ ...run, label: `Dossier · ${node.fullLabel ?? node.label}` });
   }
 
   /** Put one node at the center of a fresh canvas and open its dossier. */
@@ -620,7 +626,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     const ids = j.cites ?? [];
     if (ids.length === 0) return;
     setWalk(null);
-    const shown = await showView({ focus: Array.from(new Set([...ids, j.target_id])), flagged: ids, path: ids });
+    const shown = await showView({ focus: Array.from(new Set([...ids, j.target_id])), flagged: ids, path: citesArePath(j) ? ids : [] });
     setCiteNote(shown > 0 ? `${ids.length} cited node${ids.length === 1 ? '' : 's'} highlighted: ${ids.join(' · ')}` : 'None of the cited ids are in this case.');
   }
 
@@ -688,21 +694,21 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     ...exposureOpts,
   });
 
-  async function runFinder() {
+  async function runFinder(mode: FinderMode = finderMode) {
     setFinding(true);
     try {
-      await findPatterns();
+      return await findPatterns(mode);
     } finally {
       setFinding(false);
     }
   }
 
-  async function findPatterns() {
+  async function findPatterns(mode: FinderMode = finderMode): Promise<PatternRow[]> {
     let rows: PatternRow[];
     // Exposure draws each suspect with the convicted accounts it dealt with, so the reason is on the board.
     let context: string[] = [];
     try {
-      if (finderMode === 'exposure') {
+      if (mode === 'exposure') {
         const res = await engine.findExposure(exposureParams());
         record(res.run);
         if (res.run.error) throw new Error(res.run.error);
@@ -715,13 +721,13 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
           groundTruth: false,
         }));
         context = res.rows.slice(0, 10).flatMap((r) => r.convictedIds.slice(0, 3));
-      } else if (finderMode === 'risk') {
+      } else if (mode === 'risk') {
         const res = await engine.computeAutoRiskScores();
         setRiskRows(res.rows);
         record(res.run);
         rows = riskToPattern(res.rows, params.minScore);
       } else {
-        const res = await engine.findPattern(finderMode, params, timed);
+        const res = await engine.findPattern(mode, params, timed);
         record(res.run);
         if (res.run.error) throw new Error(res.run.error);
         rows = res.rows;
@@ -729,16 +735,17 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     } catch (err) {
       setPatternError(err instanceof Error ? err.message : String(err));
       setPatternRows([]);
-      return;
+      return [];
     }
     setPatternError(null);
     setPatternRows(rows);
-    if (rows.length === 0) return; // keep the current board instead of blanking it
+    if (rows.length === 0) return rows; // keep the current board instead of blanking it
     setWalk(null);
     const top = rows.slice(0, 10).map((r) => r.id);
     await showView({ focus: Array.from(new Set([...top, ...context])), flagged: top, path: [] });
     setSelectedNode(null);
     setFreezeMetrics(null);
+    return rows;
   }
 
   // Thresholds re-query live once the investigator has asked for a pattern on this dataset.
@@ -1003,6 +1010,39 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
       say(7, `Stopped with ${stop} at ${hops[hops.length - 1]?.chosen?.toId ?? w.seedId}. Flat rules missed this ring. The graph walk did not.`);
     });
 
+  /** Fetch the bundled synthetic payments CSV and load it like an uploaded one. */
+  async function loadPayments() {
+    setLoadingMsg('Downloading the synthetic payments CSV…');
+    try {
+      const blob = await (await fetch(`data/${PAYMENTS_CSV}`)).blob();
+      const file = new File([blob], PAYMENTS_CSV, { type: 'text/csv' });
+      const src: CsvSource = { name: PAYMENTS_CSV, file, mapping: guessMapping((await readCsvHead(file)).header), skipped: 0 };
+      setCsvSource(src);
+      await switchDataset('custom', { csv: src });
+    } finally {
+      setLoadingMsg('');
+    }
+  }
+
+  const runPaymentsDemo = () =>
+    runDemo('Convicted exposure', 5, async (say, dwell) => {
+      say(1, 'Loading 199,361 synthetic payments around 1,300 reported members into Relate, inside this browser tab.');
+      if (dataset !== 'custom' || csvSource?.name !== PAYMENTS_CSV || workspace === null) await loadPayments();
+      setSideTab('explore');
+      setFinderMode('exposure');
+      say(2, 'Convicted Exposure: who dealt with 2 or more reported members, in 3 or more transfers? Gateways with over 200 counterparties drop out.');
+      const rows = await runFinder('exposure');
+      if (!rows?.length) throw new Error('no account matched');
+      await dwell(DEMO_BEAT_MS);
+      say(3, `Top match ${rows[0].id}: ${rows[0].detail}.`);
+      await dwell(DEMO_BEAT_MS);
+      await handleStampExposure();
+      say(4, 'Every match is stamped SUSPECTED as a (:Judgment) that cites the reported accounts. An agent over MCP reads the same stamps.');
+      await dwell(DEMO_BEAT_MS);
+      await focusNode(rows[0]);
+      say(5, `${rows[0].id} and the reported members it paid or was paid by. The same Cypher runs in relate run redstring exposure on demo_payments.rl.`);
+    });
+
   const runIcijDemo = () =>
     runDemo('Real data: one spelling bridge', 6, async (say, dwell) => {
       say(1, 'Loading the Bridge Atlas: top spelling bridges found in the full 2,016,521-node Offshore Leaks graph.');
@@ -1213,6 +1253,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
               if (e.target.value === LOAD_CSV) setCsvModal({ name: '', file: null, csv: null, mapping: { source: -1, target: -1, amount: -1, ts: -1 }, error: null });
               else if (e.target.value === OPEN_CASE) caseInputRef.current?.click();
               else if (e.target.value === AGENT_SESSION_CASE) void openAgentSessionCase();
+              else if (e.target.value === PAYMENTS) loadPayments().catch(() => undefined);
               else if (e.target.value === 'case') switchDataset('case', { caseFile: caseSource }).catch(() => undefined);
               else if (e.target.value === 'custom') switchDataset('custom', { csv: csvSource }).catch(() => undefined);
               else switchDataset(e.target.value as DatasetKey).catch(() => undefined);
@@ -1223,6 +1264,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                 {d.label}
               </option>
             ))}
+            {csvSource?.name !== PAYMENTS_CSV && <option value={PAYMENTS}>Synthetic Payments (199k transfers)</option>}
             {csvSource && <option value="custom">{datasetLabel('custom', csvSource.name)}</option>}
             {caseSource && <option value="case">{datasetLabel('case', caseSource.name)}</option>}
             <option value={LOAD_CSV}>Load Your Own CSV…</option>
@@ -1552,7 +1594,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                   <div className="section-label">Source</div>
                   <p className="note">
                     {dataset === 'custom'
-                      ? `${csvSource?.name}: parsed in this tab, 0 network bytes.${csvSource?.skipped ? ` ${csvSource.skipped} unusable rows skipped.` : ''}`
+                      ? `${csvSource?.name === PAYMENTS_CSV ? 'Synthetic payments from scripts/make_demo_payments.py (seed 7, made-up ids), parsed in this tab.' : `${csvSource?.name}: parsed in this tab, 0 network bytes.`}${csvSource?.skipped ? ` ${csvSource.skipped} unusable rows skipped.` : ''}`
                       : dataset === 'case'
                         ? `${caseSource?.name}: ${caseMeta?.title ?? 'case bundle'}. Parsed in this tab, 0 network bytes.`
                         : caseMeta?.synthetic_infra_note ?? caseMeta?.source ?? caseMeta?.title}
@@ -2412,7 +2454,11 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
             <div className="guide-runs">
               <button className="guide-run primary" onClick={() => void runRingDemo()}>
                 <span className="guide-run-title">Why flat rules miss it</span>
-                <span className="guide-run-sub">Two attacks beat the bank rules on a planted ring. Auto-Walk still follows the money, hop by hop.</span>
+                <span className="guide-run-sub">Two attacks beat the bank rules. Auto-Walk still follows the money.</span>
+              </button>
+              <button className="guide-run" onClick={() => void runPaymentsDemo()}>
+                <span className="guide-run-title">Who paid the reported accounts</span>
+                <span className="guide-run-sub">199,361 synthetic payments: who dealt with 2 or more reported members?</span>
               </button>
               <button
                 className="guide-run"
@@ -2422,11 +2468,11 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                 }}
               >
                 <span className="guide-run-title">Ask the local agent</span>
-                <span className="guide-run-sub">Connect local Ollama or a self-hosted vLLM endpoint. Runs Cypher on this graph with zero cloud egress and stamps a judgment.</span>
+                <span className="guide-run-sub">Ollama or vLLM on your machine runs Cypher here and stamps a judgment.</span>
               </button>
               <button className="guide-run" onClick={() => void runIcijDemo()}>
                 <span className="guide-run-title">Real data: join two islands</span>
-                <span className="guide-run-sub">QUANTOCK LIMITED is in the Panama Papers and the Pandora Papers, unlinked. One [:SAME_AS] edge joins them, in a 2,016,521-node graph.</span>
+                <span className="guide-run-sub">QUANTOCK LIMITED, unlinked in two leaks, joined in a 2,016,521-node graph.</span>
               </button>
             </div>
             <ol className="guide-steps">
@@ -2516,6 +2562,9 @@ function surfaceCommands(dataset: DatasetKey, seed?: string): string {
   ].join('\n');
 }
 
+/** Convicted Exposure cites the suspect and its convicted counterparties: a list, not a path. */
+const citesArePath = (j: CaseJudgment) => j.actor !== 'rule:convicted-exposure';
+
 /** One (:Judgment): agents (`actor: 'agent:…'`) get the crimson rule and the AGENT tag; cited ids redraw as a path. */
 function JudgmentCard({ j, onCites }: { j: CaseJudgment; onCites: (j: CaseJudgment) => void }) {
   const agent = isAgentActor(j.actor);
@@ -2531,7 +2580,7 @@ function JudgmentCard({ j, onCites }: { j: CaseJudgment; onCites: (j: CaseJudgme
       {cites.length > 0 && (
         <button className="cite-path" onClick={() => onCites(j)} title="Draw the cited path on the board">
           <span className="cite-label">Cites</span>
-          <span className="mono">{cites.join(' → ')}</span>
+          <span className="mono">{cites.join(citesArePath(j) ? ' → ' : ', ')}</span>
         </button>
       )}
       <div className="row-sub">
