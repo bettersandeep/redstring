@@ -1240,7 +1240,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
             style={{ borderRadius: 2, display: 'block', border: '1px solid rgba(255,255,255,0.18)' }}
           />
           <span className="brand-title">RedString</span>
-          <span className="brand-sub">RELATE 1.6</span>
+          <span className="brand-sub">MULE RING INVESTIGATOR</span>
         </div>
 
         <label className="dataset-picker">

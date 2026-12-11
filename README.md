@@ -2,7 +2,7 @@
   <img src="docs/logo.png" alt="RedString logo" width="96">
 </p>
 
-# RedString
+# RedString: Mule Ring Investigator
 
 **The whole ICIJ Offshore Leaks database in one Relate file, a live AI agent that investigates it with you, and a case file both of you can sign.**
 
