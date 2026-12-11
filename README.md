@@ -248,6 +248,7 @@ graph LR
 | IBM AMLworld `HI-Small` | **Simulated** benchmark. RedString adds holder names, devices, IP subnets and a **planted calibration ring** (`MULE-*`, `CYCLE-*`, `TX-RING-*`), flagged `synthetic: true` and tagged in the app | 825 accounts, 855 transfers | CDLA-Sharing-1.0 |
 | PaySim | **Simulated** from real mobile-money logs; no overlay added | 1,535 wallets and merchants, 1,092 transfers | CC BY-SA 4.0 |
 | ICIJ Offshore Leaks | **Real** public records (presence does not mean wrongdoing) | 640-node case; Bridge Atlas 768 nodes; full store 2,016,521 nodes | ODbL 1.0, contents CC BY-SA 3.0 |
+| Synthetic payments (`data/demo/demo_payments.csv`) | **Simulated**: made-up ids from `scripts/make_demo_payments.py` (seed 7, scale 0.1); 1,300 reported members | Load Your Own CSV; `data/cases/demo_payments.rl` | MIT |
 | Elliptic | Removed: its license (CC BY-NC-ND 4.0) does not allow sharing modified slices | Not used | - |
 
 Attribution and model and font licenses: [Licenses and attribution](#licenses-and-attribution).
@@ -341,11 +342,12 @@ Requirements: Python 3.9+, Node 22, and the Relate CLI v1.6.0 (on PATH, in `~/.l
 
 | Artifact | Command | Raw data needed |
 |---|---|---|
-| All committed case files (25 checks over 7 artifacts; needs only Python and the Relate CLI) | `python3 scripts/verify_all.py` | None |
+| All committed case files (26 checks over 8 artifacts; needs only Python and the Relate CLI) | `python3 scripts/verify_all.py` | None |
 | Evasion A/B, Auto-Walk, case bundles, Bridge Atlas | `cd web && npm ci && npm run check` | None |
 | Browser app locally | `cd web && npm ci && npm run dev` | None |
 | Extension parity (75/75) | `cd web && npx esbuild ../relate-extension/parity.check.ts --bundle --platform=node --format=esm --outfile=/tmp/rs-parity.mjs && node /tmp/rs-parity.mjs` | None |
 | Agent sessions | see [`docs/mcp-session.md`](docs/mcp-session.md#reproduce) (needs Claude Code) | None |
+| Synthetic payments demo, CSV to `.rl` (88,777 accounts, 199,361 transfers; the browser's "Load Your Own CSV" builds the same graph) | `python3 scripts/make_demo_payments.py` then `python3 scripts/csv_to_rl.py data/demo/demo_payments.csv data/cases/demo_payments.rl` | None |
 | Case JSON to `.rl` and back | `python3 scripts/case_to_rl.py web/public/data/mule_case.json case.rl` / `python3 scripts/rl_to_case.py case.rl out.json` | None |
 | Spelling Bridges + `icij_full.rl` | `python3 scripts/spelling_bridges.py all --raw data/raw/icij --work ../bigdata` | ICIJ CSVs |
 | ICIJ browser case | `python3 scripts/slice_icij_case.py` | ICIJ CSVs |
