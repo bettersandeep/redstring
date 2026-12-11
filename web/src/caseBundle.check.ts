@@ -40,7 +40,7 @@ for (const f of files) {
 await engine.initFresh();
 const icij = read('public/data/icij_case.json');
 engine.importBundle('icij', icij.data);
-assert.equal(engine.ensureSearchIndex().error, null);
+assert.equal(engine.ensureIndexes().error, null);
 const big = engine.searchNodes('bigland');
 assert.ok(engine.lastRun!.label.startsWith('Full-Text Search'), 'search used the full-text index');
 assert.ok(['12175695', '12175731'].every((id) => big.some((h) => h.id === id)), 'both BIGLAND spellings found');
@@ -79,7 +79,7 @@ assert.deepEqual(
 await engine.initFresh();
 const mule = read('public/data/mule_case.json');
 engine.importBundle('mule', mule.data);
-engine.ensureSearchIndex();
+engine.ensureIndexes();
 assert.equal(engine.searchNodes('mule hub')[0]?.id, 'MULE-HUB1');
 const twin = computeNameCandidates((mule.data.accounts as Array<{ id: string; holder_name: string }>).map((a) => ({ id: a.id, name: a.holder_name })), false)[0];
 engine.merge(twin);

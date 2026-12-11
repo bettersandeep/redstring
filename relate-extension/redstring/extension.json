@@ -20,7 +20,15 @@
     {"kind": "string", "name": "parquet", "default": "data/raw/ibm_hi_small_0.parquet"},
     {"kind": "integer", "name": "hops", "default": 3},
     {"kind": "integer", "name": "max-edges", "default": 2500},
-    {"kind": "string", "name": "repo", "default": ""}
+    {"kind": "string", "name": "repo", "default": ""},
+    {"kind": "integer", "name": "min-convicted", "default": 2},
+    {"kind": "integer", "name": "min-transfers", "default": 3},
+    {"kind": "string", "name": "direction", "default": "both"},
+    {"kind": "string", "name": "kind", "default": ""},
+    {"kind": "integer", "name": "max-counterparties", "default": 200},
+    {"kind": "boolean", "name": "include-failed", "default": false},
+    {"kind": "boolean", "name": "stamp", "default": false},
+    {"kind": "integer", "name": "limit", "default": 25}
   ],
   "commit": "per-batch",
   "executable": "redstring.py"

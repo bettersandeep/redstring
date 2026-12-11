@@ -163,7 +163,7 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
       ...nodes.map((n) => ({
         // Human / rule judgments stay quiet glyphs (detail in the tooltip); agent judgments name their agent.
         data: { id: n.id, label: n.type === 'Judgment' && !n.agent ? '' : n.label, nodeType: n.type, ...lookFor(n), raw: n },
-        classes: [n.flagged && !n.frozen && HALO_TYPES.has(n.type) ? 'flagged' : '', n.agent ? 'agent' : '', n.cutOff ? 'cut' : ''].join(' ').trim(),
+        classes: [n.flagged && !n.frozen && HALO_TYPES.has(n.type) ? 'flagged' : '', n.groundTruth && HALO_TYPES.has(n.type) ? 'illicit' : '', n.suspected && !n.groundTruth && HALO_TYPES.has(n.type) ? 'suspected' : '', n.agent ? 'agent' : '', n.cutOff ? 'cut' : ''].join(' ').trim(),
       })),
       ...edges.map((e) => ({
         data: {
@@ -219,6 +219,16 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
             color: '#B8291E',
             'font-weight': 600,
           } as any,
+        },
+        {
+          // Labelled illicit in the data (is_laundering_gt): a crimson ring, whether or not the query returned the node.
+          selector: 'node.illicit',
+          style: { 'outline-color': '#B8291E', 'outline-width': 3, 'outline-offset': 2 } as any,
+        },
+        {
+          // A rule stamped it SUSPECTED (Convicted Exposure): an amber dashed ring, never crimson, since nobody confirmed it.
+          selector: 'node.suspected',
+          style: { 'outline-color': '#C27A12', 'outline-width': 3, 'outline-offset': 2, 'outline-style': 'dashed' } as any,
         },
         {
           selector: 'node.cut',
@@ -553,6 +563,8 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
           {nodes.some((n) => n.type === 'Account') && <span className="legend-item"><span className="legend-glyph ring" />Account</span>}
           {nodes.some((n) => n.type === 'Officer') && <span className="legend-item"><span className="legend-glyph officer" />Officer</span>}
           <span className="legend-item"><span className="legend-glyph flag" />Flagged</span>
+          {nodes.some((n) => n.groundTruth && HALO_TYPES.has(n.type)) && <span className="legend-item"><span className="legend-glyph lg-illicit" />Labelled illicit</span>}
+          {nodes.some((n) => n.suspected && !n.groundTruth && HALO_TYPES.has(n.type)) && <span className="legend-item"><span className="legend-glyph lg-suspected" />Suspected</span>}
           {nodes.some((n) => n.type === 'Device' || n.type === 'IPSubnet') && <span className="legend-item"><span className="legend-glyph diamond" />Device / IP</span>}
           {nodes.some((n) => n.type === 'Entity') && <span className="legend-item"><span className="legend-glyph shell" />Shell entity</span>}
           {nodes.some((n) => n.type === 'Judgment' && !n.agent) && <span className="legend-item"><span className="legend-glyph lg-judgment" />(:Judgment)</span>}

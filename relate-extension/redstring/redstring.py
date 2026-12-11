@@ -516,14 +516,111 @@ def action_extract(client, env):
                                   "starters": ["MATCH (a:Account)-[t:SENT]->(b:Account) RETURN a.id, t.amount, t.ts_str, b.id LIMIT 25"]})
 
 
-ACTIONS = {"walk": action_walk, "stamp": action_stamp, "extract": action_extract}
+# Convicted Exposure: the same Cypher as EXPOSURE_* in web/src/relateEngine.ts (exposure.check.ts fails on drift).
+EXPOSURE_MATCH = """MATCH (u:Account)
+WHERE id(u) % $buckets = $bucket AND coalesce(u.is_laundering_gt, false) = false AND ($kind = '' OR u.kind = $kind)
+  AND NOT EXISTS { (:Judgment {status: 'CONFIRMED_MULE'})-[:DECIDED]->(u) }
+  AND COUNT { (u)-[:SENT]-() } >= CASE WHEN $minConvicted > $minTransfers THEN $minConvicted ELSE $minTransfers END
+CALL (u) {
+  MATCH (u)-[t:SENT]-(c:Account)
+  WHERE c <> u AND (c.is_laundering_gt = true OR EXISTS { (:Judgment {status: 'CONFIRMED_MULE'})-[:DECIDED]->(c) })
+    AND ($direction = 'both' OR ($direction = 'in' AND endNode(t) = u) OR ($direction = 'out' AND startNode(t) = u))
+    AND ($includeFailed OR t.status IS NULL OR toLower(t.status) IN ['success', 'succeeded', 'completed'])
+  RETURN count(DISTINCT c.id) AS convicted, count(t) AS transfers, sum(t.amount) AS amount, collect(DISTINCT c.id) AS convicted_ids
+}
+WITH u, convicted, transfers, amount, convicted_ids
+WHERE convicted >= $minConvicted AND transfers >= $minTransfers
+WITH u, convicted, transfers, amount, convicted_ids, size(COLLECT { MATCH (u)-[:SENT]-(x) RETURN DISTINCT x.id }) AS counterparties
+WHERE counterparties <= $maxCounterparties"""
+
+EXPOSURE_FIND = EXPOSURE_MATCH + """
+RETURN u.id AS id, labels(u)[0] AS type, coalesce(u.holder_name, u.id) AS label,
+       convicted, transfers, amount, counterparties, convicted_ids[0..50] AS convicted_ids
+ORDER BY convicted DESC, transfers DESC, id
+LIMIT $limit"""
+
+EXPOSURE_CLEAR = """MATCH (j:Judgment {actor: 'rule:convicted-exposure'})
+DETACH DELETE j
+RETURN count(*) AS cleared"""
+
+EXPOSURE_STAMP = EXPOSURE_MATCH + """
+CREATE (j:Judgment {id: 'EXPOSURE-' + u.id, actor: 'rule:convicted-exposure', status: 'SUSPECTED',
+  note: 'Dealt with ' + toString(convicted) + ' convicted accounts in ' + toString(transfers) + ' transfers. Rule: ' + $rule,
+  cites: [u.id] + convicted_ids, convicted: convicted, transfers: transfers, created_at: $now})-[:DECIDED]->(u)
+RETURN count(j) AS stamped"""
+
+RELATE_LIMIT = re.compile(r"NestedEvaluationBudgetExceeded|safety limit", re.I)
+MAX_EXPOSURE_BUCKETS = 256
+
+
+def exposure_rule(p):
+    """The thresholds in words, as exposureRule() writes them in the browser."""
+    return (f">= {p['minConvicted']} convicted, >= {p['minTransfers']} transfers, direction {p['direction']}, "
+            f"kind {p['kind'] or 'any'}, <= {p['maxCounterparties']} counterparties, "
+            f"{'all statuses' if p['includeFailed'] else 'success only'}")
+
+
+def run_exposure(client, tool, statement, params, before=None):
+    """One statement per id(u) % buckets, like runExposure() in the browser: when Relate refuses a bucket for its
+    value or nested-evaluation limit, `before` runs again and every bucket runs again with 4 times as many buckets."""
+    buckets = 1
+    while True:
+        if before:
+            before()
+        rows = []
+        try:
+            for bucket in range(buckets):
+                rows += client.call(tool, {"statement": statement, "parameters": {**params, "buckets": buckets, "bucket": bucket}}).get("rows", [])
+            return rows, buckets
+        except SystemExit as err:
+            if not RELATE_LIMIT.search(str(err)) or buckets >= MAX_EXPOSURE_BUCKETS:
+                raise
+            buckets *= 4
+
+
+def action_exposure(client, env):
+    """Accounts that dealt with convicted accounts; --stamp writes every match as a SUSPECTED judgment."""
+    direction = env.get("direction") or "both"
+    if direction not in ("both", "in", "out"):
+        raise SystemExit("redstring exposure: --direction is both, in or out")
+    p = {"minConvicted": int(env.get("min-convicted") or 2), "minTransfers": int(env.get("min-transfers") or 3),
+         "direction": direction, "kind": env.get("kind") or "", "maxCounterparties": int(env.get("max-counterparties") or 200),
+         "includeFailed": bool(env.get("include-failed"))}
+    limit = int(env.get("limit") or 25)
+    rows, buckets = run_exposure(client, "read_cypher", EXPOSURE_FIND, {**p, "limit": limit})
+    rows = sorted(rows, key=lambda r: (-r["convicted"], -r["transfers"], r["id"]))[:limit]
+    split = f", {buckets} statements" if buckets > 1 else ""
+    lines = [f"redstring exposure ({exposure_rule(p)}{split}): top {len(rows)}"]
+    for r in rows:
+        lines.append(f"{r['id']}  convicted {r['convicted']}  transfers {r['transfers']}  amount {round(r['amount'] or 0)}  "
+                     f"counterparties {r['counterparties']}  e.g. {', '.join(r['convicted_ids'][:5])}")
+    if env.get("stamp"):
+        # write_cypher answers with write counters, not the RETURN rows: count the rule's judgments by reading.
+        count = "MATCH (j:Judgment {actor: 'rule:convicted-exposure'}) RETURN count(j) AS n"
+        cleared = client.call("read_cypher", {"statement": count})["rows"][0]["n"]
+        params = {**p, "rule": exposure_rule(p), "now": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        run_exposure(client, "write_cypher", EXPOSURE_STAMP, params,
+                     before=lambda: client.call("write_cypher", {"statement": EXPOSURE_CLEAR}))
+        stamped = client.call("read_cypher", {"statement": count})["rows"][0]["n"]
+        lines.append(f"stamped {stamped} (:Judgment {{actor: 'rule:convicted-exposure', status: 'SUSPECTED'}}), cleared {cleared} older")
+    body = json.dumps({"params": p, "rows": rows}, ensure_ascii=False) if env.get("json") else "\n".join(lines)
+    text = body if env.get("json") else lines[0] + (f"; {lines[-1]}" if env.get("stamp") else "")
+    if env.get("out"):
+        path = os.path.abspath(env["out"])
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(body + "\n")
+        text += f" Report: {path}"
+    client.call("report_output", {"text": text, "starters": [
+        "MATCH (j:Judgment {actor: 'rule:convicted-exposure'})-[:DECIDED]->(u) RETURN u.id, j.note, j.cites ORDER BY j.convicted DESC LIMIT 25"]})
+
+ACTIONS = {"walk": action_walk, "stamp": action_stamp, "extract": action_extract, "exposure": action_exposure}
 
 
 def walk(client: Client, envelope: dict[str, Any]) -> None:
-    """Dispatch on the positional action: walk, stamp or extract."""
+    """Dispatch on the positional action: walk, stamp, extract or exposure."""
     action = envelope.get("action") or "walk"
     if action not in ACTIONS:
-        raise SystemExit(f"redstring: unknown action '{action}' (walk, stamp, extract)")
+        raise SystemExit(f"redstring: unknown action '{action}' (walk, stamp, extract, exposure)")
     ACTIONS[action](client, envelope)
 
 

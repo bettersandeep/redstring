@@ -22,6 +22,8 @@ for (const f of ['mule', 'icij', 'paysim']) {
   await engine.initFresh();
   if (f === 'icij') engine.loadIcijBundle(b);
   else engine.loadMuleBundle(b);
+  // As the app does after every load: walk lookups then go through the id indexes.
+  engine.ensureIndexes();
   const rl = join(tmp, `${f}.rl`);
   execFileSync('python3', ['../scripts/case_to_rl.py', json, rl]);
 

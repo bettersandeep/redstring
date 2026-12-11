@@ -1,39 +1,69 @@
 import type { TxRow } from './relateEngine';
 
-export const MAX_CSV_ROWS = 20000;
-const OPTIONAL = ['holder_from', 'holder_to', 'currency', 'payment_format'] as const;
+const OPTIONAL = ['holder_from', 'holder_to', 'currency', 'payment_format', 'illicit_from', 'illicit_to', 'status', 'kind_from', 'kind_to'] as const;
+/** The modal reads only this much of the file: header and preview rows. */
+const HEAD_BYTES = 64 * 1024;
 
-/** RFC 4180 records: quoted fields, "" escapes, embedded commas/newlines, CRLF or LF. */
-function parseRecords(text: string): string[][] {
-  const records: string[][] = [];
-  let field = '';
-  let record: string[] = [];
-  let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (quoted) {
-      if (ch === '"' && text[i + 1] === '"') {
-        field += '"';
-        i++;
-      } else if (ch === '"') quoted = false;
-      else field += ch;
-    } else if (ch === '"' && field === '') quoted = true;
-    else if (ch === ',') {
-      record.push(field);
-      field = '';
-    } else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && text[i + 1] === '\n') i++;
-      record.push(field);
-      records.push(record);
-      record = [];
-      field = '';
-    } else field += ch;
+/**
+ * RFC 4180 records: quoted fields, "" escapes, embedded commas/newlines, CRLF or LF.
+ * Text comes in chunks of any size: a quote pair or a CRLF can be split between two chunks.
+ */
+export class CsvRecordParser {
+  private field = '';
+  private record: string[] = [];
+  private quoted = false;
+  private afterQuote = false;
+  private afterCr = false;
+  private started = false;
+
+  push(text: string): string[][] {
+    const out: string[][] = [];
+    if (!this.started && text !== '') {
+      this.started = true;
+      text = text.replace(/^\uFEFF/, '');
+    }
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (this.afterQuote) {
+        this.afterQuote = false;
+        if (ch === '"') {
+          this.field += '"';
+          continue;
+        }
+        this.quoted = false;
+      }
+      if (this.quoted) {
+        if (ch === '"') this.afterQuote = true;
+        else this.field += ch;
+        continue;
+      }
+      const lf = this.afterCr && ch === '\n';
+      this.afterCr = false;
+      if (lf) continue;
+      if (ch === '"' && this.field === '') this.quoted = true;
+      else if (ch === ',') {
+        this.record.push(this.field);
+        this.field = '';
+      } else if (ch === '\n' || ch === '\r') {
+        this.afterCr = ch === '\r';
+        this.endRecord(out);
+      } else this.field += ch;
+    }
+    return out;
   }
-  if (field !== '' || record.length > 0) {
-    record.push(field);
-    records.push(record);
+
+  end(): string[][] {
+    const out: string[][] = [];
+    if (this.field !== '' || this.record.length > 0) this.endRecord(out);
+    return out;
   }
-  return records.filter((r) => r.some((f) => f.trim() !== ''));
+
+  private endRecord(out: string[][]): void {
+    this.record.push(this.field);
+    if (this.record.some((f) => f.trim() !== '')) out.push(this.record);
+    this.record = [];
+    this.field = '';
+  }
 }
 
 /** Epoch seconds, epoch milliseconds, or any Date.parse-able string -> epoch seconds. */
@@ -49,8 +79,9 @@ function parseTs(raw: string): number | null {
 export interface CsvPreview {
   header: string[];
   preview: string[][];
-  rowCount: number;
-  records: string[][];
+  /** Data rows; null when the file is larger than the part the modal reads (counted at load). */
+  rowCount: number | null;
+  bytes: number;
 }
 
 /** Column indexes; -1 = not mapped (amount defaults to 1, timestamp to row order). */
@@ -61,10 +92,15 @@ export interface ColumnMapping {
   ts: number;
 }
 
-export function readCsv(text: string): CsvPreview {
-  const records = parseRecords(text.replace(/^\uFEFF/, ''));
+/** Header and the first 3 rows, from the first HEAD_BYTES of the file: the file can be larger than a string can hold. */
+export async function readCsvHead(file: Blob): Promise<CsvPreview> {
+  const whole = file.size <= HEAD_BYTES;
+  const parser = new CsvRecordParser();
+  const records = parser.push(await file.slice(0, HEAD_BYTES).text());
+  // A cut file ends in the middle of a record: only the whole file has a complete last record.
+  if (whole) records.push(...parser.end());
   const header = (records[0] ?? []).map((h) => h.trim());
-  return { header, preview: records.slice(1, 4), rowCount: Math.max(0, records.length - 1), records };
+  return { header, preview: records.slice(1, 4), rowCount: whole ? Math.max(0, records.length - 1) : null, bytes: file.size };
 }
 
 // Strongest pattern first; the first unused header that matches wins.
@@ -101,44 +137,71 @@ export function guessMapping(header: string[]): ColumnMapping {
   return { source, target, amount: pick('amount'), ts: pick('ts') };
 }
 
-/** Map any CSV to TxRows. Bad rows are skipped and reported, never fatal unless nothing is usable. */
-export function mapTransactionCsv(
-  csv: CsvPreview,
+/** Where the problem is when a mapping cannot be used; null when it can. */
+export function mappingError(m: ColumnMapping): string | null {
+  if (m.source < 0 || m.target < 0) return 'Pick a Source and a Target column.';
+  if (m.source === m.target) return 'Source and Target must be different columns.';
+  return null;
+}
+
+/**
+ * Stream a transaction CSV of any size and hand its rows to `onBatch` in batches.
+ * Bad rows are skipped and reported, never fatal unless nothing is usable.
+ */
+export async function streamTransactionCsv(
+  file: Blob,
   m: ColumnMapping,
-): { rows: TxRow[]; skipped: number; errors: string[] } {
-  if (m.source < 0 || m.target < 0) return { rows: [], skipped: 0, errors: ['Pick a Source and a Target column.'] };
-  if (m.source === m.target) return { rows: [], skipped: 0, errors: ['Source and Target must be different columns.'] };
-  if (csv.rowCount > MAX_CSV_ROWS) {
-    return { rows: [], skipped: 0, errors: [`Too many rows (${csv.rowCount}). Limit is ${MAX_CSV_ROWS} for in-browser analysis.`] };
-  }
-  const lower = csv.header.map((h) => h.toLowerCase());
-  const extras = OPTIONAL.map((name) => [name, lower.indexOf(name)] as const).filter(([, i]) => i >= 0);
-  const rows: TxRow[] = [];
+  onBatch: (rows: TxRow[]) => void,
+  batchSize = 5000,
+): Promise<{ rows: number; skipped: number; errors: string[] }> {
+  const bad = mappingError(m);
+  if (bad) throw new Error(bad);
+  const parser = new CsvRecordParser();
   const errors: string[] = [];
+  let extras: Array<readonly [(typeof OPTIONAL)[number], number]> | null = null;
+  let batch: TxRow[] = [];
+  let index = 0;
+  let rows = 0;
   let skipped = 0;
   const reject = (msg: string) => {
     skipped++;
     if (errors.length < 3) errors.push(msg);
   };
-  for (let i = 1; i < csv.records.length; i++) {
-    const rec = csv.records[i];
-    const get = (idx: number) => (rec[idx] ?? '').trim();
-    const from_id = get(m.source);
-    const to_id = get(m.target);
-    const amount = m.amount < 0 ? 1 : Math.abs(Number(get(m.amount).replace(/[^0-9.eE-]/g, '')));
-    const ts = m.ts < 0 ? i : parseTs(get(m.ts));
-    const line = i + 1;
-    if (!from_id || !to_id) reject(`Line ${line}: empty source or target.`);
-    else if (from_id === to_id) reject(`Line ${line}: source equals target.`);
-    else if (!Number.isFinite(amount) || amount === 0) reject(`Line ${line}: amount "${get(m.amount)}" is not a number.`);
-    else if (ts === null) reject(`Line ${line}: timestamp "${get(m.ts)}" is not a date or epoch.`);
-    else {
-      const row: TxRow = { from_id, to_id, amount, ts };
-      for (const [name, idx] of extras) if (get(idx)) row[name] = get(idx);
-      rows.push(row);
+  const take = (records: string[][]) => {
+    for (const rec of records) {
+      if (extras === null) {
+        const lower = rec.map((h) => h.trim().toLowerCase());
+        extras = OPTIONAL.map((name) => [name, lower.indexOf(name)] as const).filter(([, i]) => i >= 0);
+        continue;
+      }
+      index++;
+      const get = (idx: number) => (rec[idx] ?? '').trim();
+      const from_id = get(m.source);
+      const to_id = get(m.target);
+      const amount = m.amount < 0 ? 1 : Math.abs(Number(get(m.amount).replace(/[^0-9.eE-]/g, '')));
+      const ts = m.ts < 0 ? index : parseTs(get(m.ts));
+      const line = index + 1;
+      if (!from_id || !to_id) reject(`Line ${line}: empty source or target.`);
+      else if (from_id === to_id) reject(`Line ${line}: source equals target.`);
+      else if (!Number.isFinite(amount) || amount === 0) reject(`Line ${line}: amount "${get(m.amount)}" is not a number.`);
+      else if (ts === null) reject(`Line ${line}: timestamp "${get(m.ts)}" is not a date or epoch.`);
+      else {
+        const row: TxRow = { from_id, to_id, amount, ts };
+        for (const [name, idx] of extras) if (get(idx)) row[name] = get(idx);
+        batch.push(row);
+        rows++;
+        if (batch.length === batchSize) {
+          onBatch(batch);
+          batch = [];
+        }
+      }
     }
-  }
-  if (rows.length === 0 && errors.length === 0) errors.push('No data rows found.');
+  };
+  const reader = file.stream().pipeThrough(new TextDecoderStream()).getReader();
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) take(parser.push(chunk.value));
+  take(parser.end());
+  if (batch.length > 0) onBatch(batch);
+  if (rows === 0) throw new Error(errors.length > 0 ? errors.join(' ') : 'No data rows found.');
   return { rows, skipped, errors };
 }
 

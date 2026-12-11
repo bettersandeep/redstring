@@ -27,6 +27,7 @@ Transaction case (IBM AMLworld, PaySim):
 
 - `(:Account {id, holder_name, bank_id, account_age_days, total_in, total_out, is_laundering_gt, synthetic?})`
 - `(:Account)-[:SENT {tx_id, amount, currency, payment_format, ts, ts_str, is_laundering, synthetic?}]->(:Account)`. `ts` is epoch seconds.
+- Some cases also have `Account.kind` (for example `member`, `outside_vpa`, `merchant`) and `SENT.status` (for example `Success`, `Failed`).
 - `(:Account)-[:USED_DEVICE]->(:Device {id, os, model, synthetic})`
 - `(:Account)-[:LOGGED_IN_FROM]->(:IPSubnet {id, cidr, country, vpn_proxy, synthetic})`
 
@@ -40,7 +41,7 @@ Both formats:
 
 - `(:Judgment {id, actor, status, note, cites, created_at})-[:DECIDED]->(target)`. `cites` is a list of node ids.
   Human actors look like `analyst`. Agent actors start with `agent:` (you are `agent:claude`).
-  Pipeline actors such as `daily-mule-watchdog` are automated detectors.
+  Pipeline actors such as `daily-mule-watchdog` and rule actors such as `rule:convicted-exposure` are automated detectors.
 - `(a)-[:SAME_AS]->(b)`: someone decided that two nodes are the same party.
 - `(:CaseMeta {id: 'CASE-META', format, json})`: case metadata as a JSON string. Not part of the graph.
 - `is_laundering_gt` and `is_laundering` are ground-truth labels for evaluation. Do not use them as evidence. You may report them as "the benchmark label says".
@@ -100,6 +101,83 @@ MATCH p = (a {id: $from})-[:SENT*1..4]->(b {id: $to}) RETURN [n IN nodes(p) | n.
 // What connects if two parties are the same: neighbours of each side
 MATCH (o {id: $id})-[r]-(n) WHERE NOT n:Judgment RETURN type(r), n.id, labels(n)[0], n.name
 ```
+
+## Convicted exposure
+
+Find accounts that deal with convicted accounts.
+A convicted account has `is_laundering_gt = true` or a `CONFIRMED_MULE` judgment.
+This is the one place where the labels are the seed, so a result is a lead, not evidence.
+Report it as "dealt with N accounts that the data labels convicted", and cite the convicted ids.
+
+Parameters, all required:
+
+- `minConvicted`: distinct convicted accounts the candidate dealt with. Start at 2. One convicted account paying a relative many times is not a herder.
+- `minTransfers`: transfers with convicted accounts. Start at 3.
+- `direction`: `both`, `in` (received from convicted) or `out` (sent to convicted).
+- `kind`: an `Account.kind` value, or `''` for every kind.
+- `maxCounterparties`: leaves out accounts with more distinct counterparties, such as payment gateways and exchanges. Start at 200.
+- `includeFailed`: `false` counts only transfers whose `status` is a success, or that have no `status`.
+- `buckets` and `bucket`: start with `buckets: 1, bucket: 0`.
+  If Relate refuses the statement with `NestedEvaluationBudgetExceeded` or a "safety limit" error, the graph is too large for one statement.
+  Run it again with `buckets: 4` and each `bucket` from 0 to 3, then merge the rows (multiply by 4 again if a bucket is refused).
+- `limit`: rows to return per statement.
+
+```cypher
+MATCH (u:Account)
+WHERE id(u) % $buckets = $bucket AND coalesce(u.is_laundering_gt, false) = false AND ($kind = '' OR u.kind = $kind)
+  AND NOT EXISTS { (:Judgment {status: 'CONFIRMED_MULE'})-[:DECIDED]->(u) }
+  AND COUNT { (u)-[:SENT]-() } >= CASE WHEN $minConvicted > $minTransfers THEN $minConvicted ELSE $minTransfers END
+CALL (u) {
+  MATCH (u)-[t:SENT]-(c:Account)
+  WHERE c <> u AND (c.is_laundering_gt = true OR EXISTS { (:Judgment {status: 'CONFIRMED_MULE'})-[:DECIDED]->(c) })
+    AND ($direction = 'both' OR ($direction = 'in' AND endNode(t) = u) OR ($direction = 'out' AND startNode(t) = u))
+    AND ($includeFailed OR t.status IS NULL OR toLower(t.status) IN ['success', 'succeeded', 'completed'])
+  RETURN count(DISTINCT c.id) AS convicted, count(t) AS transfers, sum(t.amount) AS amount, collect(DISTINCT c.id) AS convicted_ids
+}
+WITH u, convicted, transfers, amount, convicted_ids
+WHERE convicted >= $minConvicted AND transfers >= $minTransfers
+WITH u, convicted, transfers, amount, convicted_ids, size(COLLECT { MATCH (u)-[:SENT]-(x) RETURN DISTINCT x.id }) AS counterparties
+WHERE counterparties <= $maxCounterparties
+RETURN u.id AS id, labels(u)[0] AS type, coalesce(u.holder_name, u.id) AS label,
+       convicted, transfers, amount, counterparties, convicted_ids[0..50] AS convicted_ids
+ORDER BY convicted DESC, transfers DESC, id
+LIMIT $limit
+```
+
+To stamp every match as `SUSPECTED`, run the clear statement once, then the stamp statement once per bucket, with `write_cypher`.
+The clear removes the rule's earlier stamps, so stale suspects from other thresholds do not stay.
+If a stamp bucket is refused, run the clear again and stamp every bucket again with more buckets.
+`$rule` is the thresholds in words, and `$now` is an ISO-8601 UTC time.
+
+```cypher
+MATCH (j:Judgment {actor: 'rule:convicted-exposure'})
+DETACH DELETE j
+RETURN count(*) AS cleared
+```
+
+```cypher
+MATCH (u:Account)
+WHERE id(u) % $buckets = $bucket AND coalesce(u.is_laundering_gt, false) = false AND ($kind = '' OR u.kind = $kind)
+  AND NOT EXISTS { (:Judgment {status: 'CONFIRMED_MULE'})-[:DECIDED]->(u) }
+  AND COUNT { (u)-[:SENT]-() } >= CASE WHEN $minConvicted > $minTransfers THEN $minConvicted ELSE $minTransfers END
+CALL (u) {
+  MATCH (u)-[t:SENT]-(c:Account)
+  WHERE c <> u AND (c.is_laundering_gt = true OR EXISTS { (:Judgment {status: 'CONFIRMED_MULE'})-[:DECIDED]->(c) })
+    AND ($direction = 'both' OR ($direction = 'in' AND endNode(t) = u) OR ($direction = 'out' AND startNode(t) = u))
+    AND ($includeFailed OR t.status IS NULL OR toLower(t.status) IN ['success', 'succeeded', 'completed'])
+  RETURN count(DISTINCT c.id) AS convicted, count(t) AS transfers, sum(t.amount) AS amount, collect(DISTINCT c.id) AS convicted_ids
+}
+WITH u, convicted, transfers, amount, convicted_ids
+WHERE convicted >= $minConvicted AND transfers >= $minTransfers
+WITH u, convicted, transfers, amount, convicted_ids, size(COLLECT { MATCH (u)-[:SENT]-(x) RETURN DISTINCT x.id }) AS counterparties
+WHERE counterparties <= $maxCounterparties
+CREATE (j:Judgment {id: 'EXPOSURE-' + u.id, actor: 'rule:convicted-exposure', status: 'SUSPECTED',
+  note: 'Dealt with ' + toString(convicted) + ' convicted accounts in ' + toString(transfers) + ' transfers. Rule: ' + $rule,
+  cites: [u.id] + convicted_ids, convicted: convicted, transfers: transfers, created_at: $now})-[:DECIDED]->(u)
+RETURN count(j) AS stamped
+```
+
+The shell equivalent, which splits into buckets by itself, is `relate run redstring exposure --min-convicted 2 --min-transfers 3 --direction both --max-counterparties 200 [--kind K] [--include-failed] [--stamp] -d <case.rl>`.
 
 ## Stamp a judgment
 
