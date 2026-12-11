@@ -605,13 +605,14 @@ button {
 }
 
 .segmented {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  display: flex;
   border: 1px solid var(--ink);
   border-radius: 2px;
 }
 
+/* Each tab is as wide as its label, and the tabs share the leftover width. */
 .segmented button {
+  flex: 1 1 auto;
   border: none;
   background: transparent;
   padding: 7px 4px;
@@ -906,6 +907,8 @@ button {
 
 .legend-glyph.ring { border-radius: 50%; border: 2px solid var(--slate); background: #FFFDF9; }
 .legend-glyph.flag { border-radius: 50%; background: var(--crimson); }
+.legend-glyph.lg-illicit { border-radius: 50%; border: 2px solid var(--slate); background: #FFFDF9; box-shadow: 0 0 0 1.5px #FFFDF9, 0 0 0 3.5px var(--crimson); }
+.legend-glyph.lg-suspected { border-radius: 50%; border: 2px solid var(--slate); background: #FFFDF9; outline: 2px dashed #C27A12; outline-offset: 1.5px; }
 .legend-glyph.diamond { width: 8px; height: 8px; transform: rotate(45deg); background: var(--ink); border: 1px solid var(--crimson); }
 .legend-glyph.officer { border-radius: 50%; border: 2px solid var(--brass); background: #FFFDF9; }
 .legend-glyph.shell { border-radius: 2px; border: 2px solid var(--forest); background: #FFFDF9; }
@@ -1433,6 +1436,37 @@ button {
 .dropzone.drag-over {
   border-color: var(--crimson);
   background: var(--crimson-wash);
+}
+
+.exposure-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.field-inline {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+
+.field-inline select {
+  font: 500 11.5px var(--font-sans);
+  color: var(--ink);
+  background: var(--paper, #FFFDF9);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  padding: 3px 6px;
+  min-width: 160px;
+}
+
+.field-inline.check {
+  justify-content: flex-start;
+  gap: 6px;
+  cursor: pointer;
 }
 
 .button-row {

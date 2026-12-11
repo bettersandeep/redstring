@@ -20,10 +20,11 @@ function slim(v: unknown): unknown {
   return v;
 }
 
-function strings(v: unknown, out: Set<string>) {
+/** Every string in a query result: the node ids among them are what the board draws. */
+export function collectStrings(v: unknown, out: Set<string>) {
   if (typeof v === 'string') out.add(v);
-  else if (Array.isArray(v)) v.forEach((x) => strings(x, out));
-  else if (v && typeof v === 'object') Object.values(v).forEach((x) => strings(x, out));
+  else if (Array.isArray(v)) v.forEach((x) => collectStrings(x, out));
+  else if (v && typeof v === 'object') Object.values(v).forEach((x) => collectStrings(x, out));
 }
 
 export interface ToolOutcome {
@@ -75,7 +76,7 @@ export async function runTool(engine: AgentEngine, name: string, input: unknown)
   let content = JSON.stringify({ rows, row_count: run.rows.length, ...(run.rows.length > MAX_ROWS ? { truncated_to: MAX_ROWS } : {}) });
   if (content.length > MAX_RESULT_CHARS) content = `${content.slice(0, MAX_RESULT_CHARS)} ... [truncated; return fewer columns or add LIMIT]`;
   const found = new Set<string>();
-  strings(rows, found);
+  collectStrings(rows, found);
   const candidates = Array.from(found).slice(0, 300);
   const known = candidates.length
     ? (await engine.runRead('Agent: ids on the board', 'MATCH (n) WHERE n.id IN $ids AND NOT n:Judgment RETURN n.id AS id', { ids: candidates })).rows.map((r) =>

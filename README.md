@@ -119,10 +119,17 @@ relate extension install redstring --from relate-extension/redstring
 relate run redstring walk --seed MULE-V01 -d case.rl     # Auto-Walk, same rules and scores as the browser
 relate run redstring stamp --actor analyst --target MULE-HUB1 --status CONFIRMED_MULE --cite MULE-V01 -d case.rl
 relate run redstring extract --seed 800058B80 -d new_case.rl   # warehouse seed to case file
+relate run redstring exposure --min-convicted 2 --min-transfers 3 --stamp -d case.rl   # Convicted Exposure, see below
 ```
 
 `relate-extension/parity.check.ts` walks 25 seeds on each of 3 bundles in both the browser engine and the extension and asserts identical results (75/75).
 Run on a copy of `mule_daily_case.rl`, `walk --seed MULE-V01` prints: `MULE-V01 → MULE-HUB1 → MULE-L2A → MULE-L3 → MULE-CASH`, stop `REACHED_CASHOUT_SINK`.
+
+**Convicted Exposure.** Known-bad accounts are the seed: an account labelled illicit, or judged `CONFIRMED_MULE` by an analyst.
+The finder lists the accounts that deal with them, at thresholds the analyst sets: distinct convicted counterparties, transfers with them, direction, account kind, a cap on total counterparties that drops payment gateways, and whether failed transfers count.
+**Stamp All as Suspected** writes each match as `(:Judgment {actor: 'rule:convicted-exposure', status: 'SUSPECTED'})`, citing the convicted accounts, and clears the rule's older stamps.
+On the board, a labelled account has a crimson ring and a stamped suspect an amber dashed ring, wherever it appears.
+The same Cypher runs in the browser, in `relate run redstring exposure` and in the skill, so an agent over MCP gets the same list; `web/src/exposure.check.ts` fails if the three copies drift.
 
 **Skill.** [`skills/redstring-investigator/SKILL.md`](skills/redstring-investigator/SKILL.md) teaches any Claude Code agent the case schema, the walk rules, the planted-row rule and the citation rule: every claim cites a queried path of node ids.
 
@@ -194,7 +201,7 @@ Ten queries is a small sample: read it as a sanity check, not a benchmark.
 | **`relate serve --mcp`** | stdio or streamable HTTP (`scripts/start_mcp.sh`) | An agent works on the same graph through a standard protocol, read-only for shared files | The agent sessions in [`docs/mcp-session.md`](docs/mcp-session.md); client config below |
 | **`relate import`** | `scripts/spelling_bridges.py` | Bulk-load millions of rows into one file | Builds `icij_full.rl` (2,016,521 nodes) in 11.4 s, published as a [release asset](https://github.com/bettersandeep/redstring/releases/tag/data-icij-full-v1) |
 | **Vector + full-text indexes** | `CREATE VECTOR INDEX` + `CREATE FULLTEXT INDEX` in the browser and in `.rl` files | Investigators search by meaning, not exact spelling, and then follow the graph | One hybrid Cypher: `db.index.vector.queryNodes` + `db.index.fulltext.queryNodes` + 1-2 hop context. Local `all-MiniLM-L6-v2`, no API key. On 10 ICIJ queries, P@5 is 0.46 hybrid vs 0.36 vector only vs 0.28 full-text only ([eval](data/findings/hybrid-search-eval.md)) |
-| **Command extension** | `relate run redstring ...` | Any Relate user gets the RedString rules without the browser | `walk`, `stamp`, `extract` |
+| **Command extension** | `relate run redstring ...` | Any Relate user gets the RedString rules without the browser | `walk`, `stamp`, `extract`, `exposure` |
 
 On Devpost the modes map to: In memory (browser), Directory (Markdown Vault), Single file (`.rl`).
 
@@ -214,6 +221,9 @@ graph LR
 ```
 
 - **Transaction cases** (IBM AMLworld, PaySim, your CSV): `Account` and `SENT`; `Device` and `IPSubnet` exist only in the IBM case and are planted.
+- **Your CSV** needs a source, a target, an amount and a time column (the import guesses them from the header).
+  These optional columns, matched by header name, add properties: `holder_from`, `holder_to`, `currency`, `payment_format`, `status` (on `SENT`), `kind_from`, `kind_to` (`Account.kind`), and `illicit_from`, `illicit_to` (`true` sets `Account.is_laundering_gt`).
+  The file streams into the tab in batches, so its size is limited only by the tab's memory.
 - **Ownership cases** (ICIJ): `Entity`, `Officer`, `Intermediary`; the full ICIJ store also has `Address`, `Other` and 14 relationship types.
 - **`(:Judgment)`** is the shared memory of the case: `actor` is `analyst`, `agent:claude` or a pipeline name, and `cites` lists the node ids of the path it rests on.
 - **`[:SAME_AS]`** is a reversible merge decision, never a deletion.

@@ -2,8 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   generateSampleCsv,
   guessMapping,
-  mapTransactionCsv,
-  readCsv,
+  mappingError,
+  readCsvHead,
   type ColumnMapping,
   type CsvPreview,
 } from './csvImport';
@@ -12,6 +12,7 @@ import { buildEvidenceCardSvg } from './evidenceCard';
 import { createEngineClient } from './engineClient';
 import { GraphCanvas } from './GraphCanvas';
 import AgentPanel from './AgentPanel';
+import { collectStrings } from './agentTools';
 import SemanticSearch from './SemanticSearch';
 import type { SemanticBundle, SemanticHit } from './semantic';
 import {
@@ -21,6 +22,7 @@ import {
   type CaseJudgment,
   type DatasetKey,
   type DuplicateCandidate,
+  type ExposureParams,
   type EvasionResult,
   type FeedbackStatus,
   type FreezeBlast,
@@ -32,14 +34,13 @@ import {
   type PatternParams,
   type PatternRow,
   type QueryRun,
-  type TxRow,
   type WalkResult,
   type Workspace,
 } from './relateEngine';
 import bench from './generated/reactive_benchmark.json';
 
 type SideTab = 'explore' | 'agent' | 'merger' | 'evasion' | 'pipeline';
-type FinderMode = PatternMode | 'risk';
+type FinderMode = PatternMode | 'risk' | 'exposure';
 
 interface EvasionState {
   smurfed: boolean;
@@ -55,8 +56,17 @@ interface View {
   path: string[];
 }
 
+/** A loaded CSV: the file is streamed again on each load, so a reload needs no copy of its rows. */
+interface CsvSource {
+  name: string;
+  file: File;
+  mapping: ColumnMapping;
+  skipped: number;
+}
+
 interface CsvModal {
   name: string;
+  file: File | null;
   csv: CsvPreview | null;
   mapping: ColumnMapping;
   error: string | null;
@@ -75,14 +85,21 @@ const AGENT_SESSION_CASE = '__agent_session_case';
 const DATASET_KEY = 'redstring-dataset';
 const EMPTY_VIEW: View = { focus: [], flagged: [], path: [] };
 const NO_EVASION: EvasionState = { smurfed: false, extraHop: false, delayed: false, burnerDevice: false };
-const DEFAULT_PARAMS: PatternParams & { minScore: number } = {
+const DEFAULT_PARAMS: PatternParams & { minScore: number } & Pick<ExposureParams, 'minConvicted' | 'minTransfers' | 'maxCounterparties'> = {
   minPassPct: 75,
   maxDelayMin: 60,
   minConnections: 5,
   maxLoopHops: 4,
   loopWindowMin: 240,
   minScore: 35,
+  minConvicted: 2,
+  minTransfers: 3,
+  maxCounterparties: 200,
 };
+/** Convicted Exposure's non-slider settings. */
+const DEFAULT_EXPOSURE_OPTS: Pick<ExposureParams, 'direction' | 'kind' | 'includeFailed'> = { direction: 'both', kind: '', includeFailed: false };
+/** Slider values read "at least"; the rest read "at most". */
+const AT_LEAST = new Set(['minPassPct', 'minConnections', 'minScore', 'minConvicted', 'minTransfers']);
 const WALK_HOPS = 5;
 const WALK_STEP_MS = 900;
 /** Dwell per scripted beat, after its engine work has finished. */
@@ -173,6 +190,11 @@ const SLIDERS: Record<FinderMode, Array<{ key: keyof typeof DEFAULT_PARAMS; labe
     { key: 'loopWindowMin', label: 'Max Loop Window', min: 15, max: 240, step: 15, unit: ' min' },
   ],
   risk: [{ key: 'minScore', label: 'Min Risk Score', min: 0, max: 100, step: 5, unit: '' }],
+  exposure: [
+    { key: 'minConvicted', label: 'Min Distinct Convicted', min: 1, max: 20, step: 1, unit: '' },
+    { key: 'minTransfers', label: 'Min Transfers With Them', min: 1, max: 50, step: 1, unit: '' },
+    { key: 'maxCounterparties', label: 'Max Counterparties (drops gateways)', min: 10, max: 2000, step: 10, unit: '' },
+  ],
 };
 
 const MODES: Array<[FinderMode, string]> = [
@@ -180,6 +202,7 @@ const MODES: Array<[FinderMode, string]> = [
   ['hubs', 'Hubs'],
   ['cycles', 'Cycles'],
   ['risk', 'Auto Risk'],
+  ['exposure', 'Exposure'],
 ];
 
 const datasetLabel = (key: DatasetKey, fileName: string | null) =>
@@ -221,7 +244,7 @@ function download(name: string, body: string, type: string) {
 export function App() {
   const engine = useMemo(createEngineClient, []);
   const [dataset, setDataset] = useState<DatasetKey>(initialDataset);
-  const [csvSource, setCsvSource] = useState<{ name: string; rows: TxRow[]; skipped: number } | null>(null);
+  const [csvSource, setCsvSource] = useState<CsvSource | null>(null);
   const [caseSource, setCaseSource] = useState<{ name: string; bundle: CaseBundle } | null>(null);
   const [sideTab, setSideTab] = useState<SideTab>('explore');
   const [loadingMsg, setLoadingMsg] = useState<string>('Booting @relate/relate-wasm v1.6.0…');
@@ -292,6 +315,14 @@ export function App() {
   const [params, setParams] = useState(DEFAULT_PARAMS);
   const [finderArmed, setFinderArmed] = useState(false);
   const [patternRows, setPatternRows] = useState<PatternRow[] | null>(null);
+  /** A failed pattern query: shown instead of "no matches", which would read as an empty result. */
+  const [patternError, setPatternError] = useState<string | null>(null);
+  const [exposureOpts, setExposureOpts] = useState(DEFAULT_EXPOSURE_OPTS);
+  /** Account kinds in the loaded data; empty hides the kind filter. */
+  const [accountKinds, setAccountKinds] = useState<string[]>([]);
+  const [exposureNote, setExposureNote] = useState<string | null>(null);
+  /** A finder query is running: on 2M transfers Exposure takes seconds, and the button says so. */
+  const [finding, setFinding] = useState(false);
 
   const [candidates, setCandidates] = useState<DuplicateCandidate[]>([]);
   /** Bridge Atlas: full-graph spelling bridges from `meta.bridges`, keyed by `a|b` in the Merger. */
@@ -348,7 +379,7 @@ export function App() {
   }
 
   interface BootOpts {
-    csv?: { name: string; rows: TxRow[]; skipped: number } | null;
+    csv?: CsvSource | null;
     caseFile?: { name: string; bundle: CaseBundle } | null;
     /** Empty this dataset's saved workspace and import the bundle again. */
     clear?: boolean;
@@ -376,6 +407,7 @@ export function App() {
     setPathMsg(null);
     setFinderArmed(false);
     setPatternRows(null);
+    setPatternError(null);
     setEvasion(NO_EVASION);
     setTightened(false);
     setEvasionMatrix([]);
@@ -398,14 +430,11 @@ export function App() {
     let cands: DuplicateCandidate[];
     if (csv) {
       ws = await engine.open(null);
-      setLoadStats(await engine.loadTransactionRows(csv.rows));
-      setCaseMeta({ title: `Your CSV: ${csv.name} (${csv.rows.length} transactions)` });
-      const holders = new Map<string, string>();
-      for (const r of csv.rows) {
-        holders.set(r.from_id, r.holder_from || r.from_id);
-        holders.set(r.to_id, r.holder_to || r.to_id);
-      }
-      cands = computeNameCandidates(Array.from(holders, ([id, name]) => ({ id, name })));
+      const loaded = await engine.loadTransactionCsv(csv.file, csv.mapping);
+      setLoadStats(loaded);
+      setCsvSource({ ...csv, skipped: loaded.skipped });
+      setCaseMeta({ title: `Your CSV: ${csv.name} (${loaded.edges.toLocaleString()} transactions)` });
+      cands = computeNameCandidates(loaded.holders);
     } else {
       const d = DATASETS.find((x) => x.key === key);
       const bundle: any = caseFile ? caseFile.bundle.data : await (await fetch(`data/${d!.file}`)).json();
@@ -433,7 +462,9 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
           : // Simulated holder names collide by chance, so identical twins are never merge candidates here.
             computeNameCandidates((bundle.accounts as any[]).map((a) => ({ id: a.id, name: a.holder_name })), false);
     }
-    await engine.ensureSearchIndex();
+    await engine.ensureIndexes();
+    setAccountKinds(await engine.accountKinds());
+    setExposureNote(null);
 
     if (ws.restored) {
       const st = await engine.workspaceState();
@@ -494,25 +525,13 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     }
     const flagged = new Set(view.flagged);
     const pathPairs = new Set(view.path.slice(1).flatMap((id, i) => [`${view.path[i]}|${id}`, `${id}|${view.path[i]}`]));
-    // ponytail: hard caps keep Cytoscape responsive; a huge hub's neighborhood is truncated past 600 links.
-    const res = await engine.run(
-      'Subgraph Projection',
-      `UNWIND $ids AS nid
-       MATCH (a {id: nid})-[r]-(b)
-       RETURN a.id AS a_id, labels(a)[0] AS a_type, coalesce(a.holder_name, a.name, a.id) AS a_label,
-              coalesce(a.is_laundering_gt, false) AS a_gt, a.actor AS a_actor,
-              b.id AS b_id, labels(b)[0] AS b_type, coalesce(b.holder_name, b.name, b.id) AS b_label,
-              coalesce(b.is_laundering_gt, false) AS b_gt, b.actor AS b_actor,
-              type(r) AS r_type, r.amount AS amt, r.ts AS ts, r.ts_str AS ts_str,
-              startNode(r).id AS s_id, endNode(r).id AS e_id
-       LIMIT 600`,
-      { ids: view.focus.slice(0, 120) },
-    );
+    // ponytail: 120 focus nodes and a 360-link context budget keep Cytoscape responsive; raise both together.
+    const res = await engine.boardProjection(view.focus.slice(0, 120));
 
     const nodeMap = new Map<string, GraphNode>();
     const edgeList: GraphEdge[] = [];
     const seenEdge = new Set<string>();
-    const addNode = (id: string, type: string, label: string, gt: boolean, actor: unknown) => {
+    const addNode = (id: string, type: string, label: string, gt: boolean, actor: unknown, suspected: boolean) => {
       if (nodeMap.has(id)) return;
       const agent = type === 'Judgment' && isAgentActor(String(actor ?? ''));
       const full = agent ? String(actor) : label;
@@ -526,12 +545,13 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
         cutOff: freeze.cut.has(id),
         agent,
         groundTruth: gt,
+        suspected,
       });
     };
 
     for (const row of res.rows) {
-      addNode(String(row.a_id), String(row.a_type || 'Node'), String(row.a_label), Boolean(row.a_gt), row.a_actor);
-      addNode(String(row.b_id), String(row.b_type || 'Node'), String(row.b_label), Boolean(row.b_gt), row.b_actor);
+      addNode(String(row.a_id), String(row.a_type || 'Node'), String(row.a_label), Boolean(row.a_gt), row.a_actor, row.a_suspected === true);
+      addNode(String(row.b_id), String(row.b_type || 'Node'), String(row.b_label), Boolean(row.b_gt), row.b_actor, row.b_suspected === true);
       const rType = String(row.r_type || 'LINK');
       const sId = String(row.s_id);
       const eId = String(row.e_id);
@@ -659,40 +679,98 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     return ids;
   }
 
+  const exposureParams = (): ExposureParams => ({
+    minConvicted: params.minConvicted,
+    minTransfers: params.minTransfers,
+    maxCounterparties: params.maxCounterparties,
+    ...exposureOpts,
+  });
+
   async function runFinder() {
-    let rows: PatternRow[];
-    if (finderMode === 'risk') {
-      const res = await engine.computeAutoRiskScores();
-      setRiskRows(res.rows);
-      record(res.run);
-      rows = riskToPattern(res.rows, params.minScore);
-    } else {
-      const res = await engine.findPattern(finderMode, params, timed);
-      record(res.run);
-      rows = res.rows;
+    setFinding(true);
+    try {
+      await findPatterns();
+    } finally {
+      setFinding(false);
     }
+  }
+
+  async function findPatterns() {
+    let rows: PatternRow[];
+    // Exposure draws each suspect with the convicted accounts it dealt with, so the reason is on the board.
+    let context: string[] = [];
+    try {
+      if (finderMode === 'exposure') {
+        const res = await engine.findExposure(exposureParams());
+        record(res.run);
+        if (res.run.error) throw new Error(res.run.error);
+        rows = res.rows.map((r) => ({
+          id: r.id,
+          label: r.label,
+          type: r.type,
+          metric: String(r.convicted),
+          detail: `${r.convicted} convicted · ${r.transfers} transfers · ${Math.round(r.amount).toLocaleString('en-US')} total · ${r.counterparties} counterparties`,
+          groundTruth: false,
+        }));
+        context = res.rows.slice(0, 10).flatMap((r) => r.convictedIds.slice(0, 3));
+      } else if (finderMode === 'risk') {
+        const res = await engine.computeAutoRiskScores();
+        setRiskRows(res.rows);
+        record(res.run);
+        rows = riskToPattern(res.rows, params.minScore);
+      } else {
+        const res = await engine.findPattern(finderMode, params, timed);
+        record(res.run);
+        if (res.run.error) throw new Error(res.run.error);
+        rows = res.rows;
+      }
+    } catch (err) {
+      setPatternError(err instanceof Error ? err.message : String(err));
+      setPatternRows([]);
+      return;
+    }
+    setPatternError(null);
     setPatternRows(rows);
     if (rows.length === 0) return; // keep the current board instead of blanking it
     setWalk(null);
     const top = rows.slice(0, 10).map((r) => r.id);
-    await showView({ focus: top, flagged: top, path: [] });
+    await showView({ focus: Array.from(new Set([...top, ...context])), flagged: top, path: [] });
     setSelectedNode(null);
     setFreezeMetrics(null);
   }
 
   // Thresholds re-query live once the investigator has asked for a pattern on this dataset.
   useEffect(() => {
-    if (!finderArmed || loadingMsg) return;
+    if (!finderArmed || loadingMsg || finderMode === 'exposure') return;
     const t = setTimeout(() => void runFinder(), 120);
     return () => clearTimeout(t);
-  }, [finderArmed, finderMode, params, loadingMsg]);
+  }, [finderArmed, finderMode, params, exposureOpts, loadingMsg]);
+
+  async function handleStampExposure() {
+    setFinding(true);
+    try {
+      const res = await engine.stampExposure(exposureParams());
+      res.runs.forEach(record);
+      setExposureNote(
+        `Stamped ${res.stamped.toLocaleString('en-US')} (:Judgment {actor: 'rule:convicted-exposure', status: 'SUSPECTED'})` +
+          `${res.cleared > 0 ? `, after clearing ${res.cleared.toLocaleString('en-US')} older stamp${res.cleared === 1 ? '' : 's'}` : ''}. ` +
+          'Suspects now carry an amber dashed ring on every board, and an agent over MCP can read them.',
+      );
+      await showView(viewRef.current);
+    } catch (err) {
+      setExposureNote(`Stamp failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setFinding(false);
+    }
+  }
 
   async function handleExpand() {
     if (!selectedNode) return;
     const v = viewRef.current;
     const added = [selectedNode.id, ...(await engine.neighborIds(selectedNode.id))];
     if (engine.lastRun) record(engine.lastRun);
-    const gained = (await showView({ ...v, focus: Array.from(new Set([...v.focus, ...added])) })) - graphNodes.length;
+    // The new neighbours go first: the board keeps the first 120 focus ids, so appended ones could fall off.
+    const gained = (await showView({ ...v, focus: Array.from(new Set([...added, ...v.focus])) })) - graphNodes.length;
     setFeedbackNote(gained > 0 ? `+${gained} node${gained === 1 ? '' : 's'} on the board. Click one to keep walking.` : 'No new nodes. Every link of this node is already on the board.');
   }
 
@@ -706,14 +784,18 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
       return null;
     }
     if (engine.lastRun) record(engine.lastRun);
-    // Board = the whole walk plus every bridged device / IP, laid out once; stepping only restyles it.
-    const vias = w.steps.flatMap((s) => s.alternatives.flatMap((a) => (a.via ? [a.via] : [])));
-    await showView({ focus: Array.from(new Set([...walkPathIds(w, WALK_HOPS), ...vias])), flagged: [w.seedId], path: [] });
+    // A walk that found no hop keeps the board: replacing it with the lone seed reads as "the walk wiped my graph".
+    const moved = walkedHops(w) > 0;
+    if (moved) {
+      // Board = the whole walk plus every bridged device / IP, laid out once; stepping only restyles it.
+      const vias = w.steps.flatMap((s) => s.alternatives.flatMap((a) => (a.via ? [a.via] : [])));
+      await showView({ focus: Array.from(new Set([...walkPathIds(w, WALK_HOPS), ...vias])), flagged: [w.seedId], path: [] });
+    }
     setWalk(w);
     setWalkHop(startHop ?? walkedHops(w));
     setWalkPlaying(false);
     setWalkNote(null);
-    setFeedbackNote(null);
+    setFeedbackNote(moved ? null : `Auto-Walk took no hop from ${w.seedId}: ${w.summary.replace(/^Walk from \S+ \([^)]*\) /, '')} The board is unchanged.`);
     return w;
   }
 
@@ -979,10 +1061,11 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
       );
     });
 
-  function openCsv(name: string, text: string) {
-    const csv = readCsv(text);
+  async function openCsv(file: File) {
+    const csv = await readCsvHead(file);
     setCsvModal({
-      name,
+      name: file.name,
+      file,
       csv,
       mapping: guessMapping(csv.header),
       error: csv.header.length < 2 ? 'This file needs a header row with at least 2 columns.' : null,
@@ -990,17 +1073,18 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
   }
 
   async function handleCsvFile(file: File | undefined) {
-    if (file) openCsv(file.name, await file.text());
+    if (file) await openCsv(file);
   }
 
   function handleLoadCsv() {
-    if (!csvModal?.csv) return;
-    const { rows, skipped, errors } = mapTransactionCsv(csvModal.csv, csvModal.mapping);
-    if (rows.length === 0) {
-      setCsvModal({ ...csvModal, error: errors.join(' ') });
+    if (!csvModal?.file) return;
+    const bad = mappingError(csvModal.mapping);
+    if (bad) {
+      setCsvModal({ ...csvModal, error: bad });
       return;
     }
-    const src = { name: csvModal.name, rows, skipped };
+    // Rows are read, checked and counted in the engine worker as the file streams in; problems show as a load error.
+    const src: CsvSource = { name: csvModal.name, file: csvModal.file, mapping: csvModal.mapping, skipped: 0 };
     setCsvSource(src);
     setSideTab('explore');
     setCsvModal(null);
@@ -1025,7 +1109,17 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
 
   async function handleRunCustomCypher() {
     if (!customCypher.trim()) return;
-    setLastRun(await engine.run('Custom Cypher Query', customCypher));
+    const run = await engine.run('Custom Cypher Query', customCypher);
+    setLastRun(run);
+    if (run.error) return;
+    // Draw what the query returned: its strings that are node ids (the board ignores the rest), in result order.
+    const found = new Set<string>();
+    collectStrings(run.rows, found);
+    const ids = Array.from(found).slice(0, 120);
+    if (ids.length === 0) return;
+    setWalk(null);
+    setSelectedNode(null);
+    await showView({ focus: ids, flagged: ids, path: [] });
   }
 
   function handleExportSar() {
@@ -1084,7 +1178,8 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
   const plantedCount = (patternRows?.length ?? 0) - realRows.length;
   const walkPlanted = walk ? [walk.seedId, ...walk.steps.flatMap((s) => (s.chosen ? [s.chosen.toId] : []))].some((id) => planted.has(id)) : false;
   const walkTotal = walk ? walkedHops(walk) : 0;
-  const walkPath = useMemo(() => (walk ? walkPathIds(walk, walkHop) : []), [walk, walkHop]);
+  // No hop walked: no overlay, so the board is not faded around a lone seed.
+  const walkPath = useMemo(() => (walk && walkTotal > 0 ? walkPathIds(walk, walkHop) : []), [walk, walkHop, walkTotal]);
   const walkAlts = useMemo(
     () => (walk && walkHop > 0 ? walk.steps[walkHop - 1].alternatives.map((a) => a.toId) : []),
     [walk, walkHop],
@@ -1113,7 +1208,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
             value={dataset}
             disabled={Boolean(loadingMsg)}
             onChange={(e) => {
-              if (e.target.value === LOAD_CSV) setCsvModal({ name: '', csv: null, mapping: { source: -1, target: -1, amount: -1, ts: -1 }, error: null });
+              if (e.target.value === LOAD_CSV) setCsvModal({ name: '', file: null, csv: null, mapping: { source: -1, target: -1, amount: -1, ts: -1 }, error: null });
               else if (e.target.value === OPEN_CASE) caseInputRef.current?.click();
               else if (e.target.value === AGENT_SESSION_CASE) void openAgentSessionCase();
               else if (e.target.value === 'case') switchDataset('case', { caseFile: caseSource }).catch(() => undefined);
@@ -1276,6 +1371,8 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                         onClick={() => {
                           setFinderMode(id);
                           setFinderArmed(true);
+                          // Exposure runs on Find only, so another mode's rows must not stand in for its result.
+                          if (id === 'exposure') setPatternRows(null);
                         }}
                       >
                         {label}
@@ -1287,7 +1384,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                       <span className="slider-head">
                         <span>{s.label}</span>
                         <span className="mono">
-                          {s.key === 'minPassPct' || s.key === 'minConnections' || s.key === 'minScore' ? '≥ ' : '≤ '}
+                          {AT_LEAST.has(s.key) ? '≥ ' : '≤ '}
                           {params[s.key]}
                           {s.unit}
                         </span>
@@ -1305,14 +1402,76 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                       />
                     </label>
                   ))}
+                  {finderMode === 'exposure' && (
+                    <div className="exposure-opts">
+                      <label className="field-inline">
+                        <span>Direction</span>
+                        <select
+                          value={exposureOpts.direction}
+                          onChange={(e) => {
+                            setExposureOpts({ ...exposureOpts, direction: e.target.value as ExposureParams['direction'] });
+                            setFinderArmed(true);
+                          }}
+                        >
+                          <option value="both">Money in or out</option>
+                          <option value="in">Received from convicted</option>
+                          <option value="out">Sent to convicted</option>
+                        </select>
+                      </label>
+                      {accountKinds.length > 0 && (
+                        <label className="field-inline">
+                          <span>Account kind</span>
+                          <select
+                            value={exposureOpts.kind}
+                            onChange={(e) => {
+                              setExposureOpts({ ...exposureOpts, kind: e.target.value });
+                              setFinderArmed(true);
+                            }}
+                          >
+                            <option value="">Any kind</option>
+                            {accountKinds.map((k) => (
+                              <option key={k} value={k}>
+                                {k}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      <label className="field-inline check">
+                        <input
+                          type="checkbox"
+                          checked={exposureOpts.includeFailed}
+                          onChange={(e) => {
+                            setExposureOpts({ ...exposureOpts, includeFailed: e.target.checked });
+                            setFinderArmed(true);
+                          }}
+                        />
+                        <span>Count failed transfers too</span>
+                      </label>
+                    </div>
+                  )}
                   <div className="button-row">
                     <button
                       className="btn btn-primary"
-                      disabled={Boolean(loadingMsg)}
+                      disabled={Boolean(loadingMsg) || finding}
                       onClick={() => (finderArmed ? runFinder() : setFinderArmed(true))}
                     >
-                      Find
+                      {finding ? 'Finding…' : 'Find'}
                     </button>
+                    {finderMode === 'exposure' && (patternRows?.length ?? 0) > 0 && (
+                      <button className="btn" disabled={Boolean(loadingMsg) || finding} onClick={() => void handleStampExposure()}>
+                        Stamp All as Suspected
+                      </button>
+                    )}
+                    {finderMode === 'cycles' && (
+                      <span className="note">Loops never pass an account with more than 200 links (a gateway or a big merchant), as Auto-Walk never steps onto one.</span>
+                    )}
+                    {finderMode === 'exposure' && (
+                      <span className="note">
+                        Convicted = labelled illicit or judged CONFIRMED_MULE. Labels are the seed here, so the label check below does not apply.
+                        Runs on Find, not on each slider move.
+                      </span>
+                    )}
                     {finderMode === 'risk' && (
                       <span className="note">
                         0 labels used. Signals: pass-through, {timed ? 'fast relay, ' : ''}fan-in/out, loops, shared infra.
@@ -1329,11 +1488,15 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                         </span>
                         {lastRun && <span>{lastRun.elapsedMs} ms</span>}
                       </div>
-                      {patternRows.length === 0 ? (
+                      {patternError ? (
+                        <div className="import-error">The query failed: {patternError}</div>
+                      ) : patternRows.length === 0 ? (
                         <p className="note">
                           {finderMode === 'risk' && !hasFlow
                             ? 'Auto Risk scores money flow between accounts. ICIJ holds ownership links, not transfers. Try Hubs.'
-                            : 'No node matches these thresholds. Loosen a slider.'}
+                            : finderMode === 'exposure'
+                              ? 'No match. Either no account is labelled convicted in this data, or the thresholds are too tight. Loosen a slider.'
+                              : 'No node matches these thresholds. Loosen a slider.'}
                         </p>
                       ) : (
                         <div className="list">
@@ -1357,7 +1520,8 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                           ))}
                         </div>
                       )}
-                      {meta?.labelled && patternRows.length > 0 && (
+                      {finderMode === 'exposure' && exposureNote && <div className="callout">{exposureNote}</div>}
+                      {meta?.labelled && finderMode !== 'exposure' && patternRows.length > 0 && (
                         <p className="note">
                           Check against dataset labels (never used to search):{' '}
                           <span className="mono">
@@ -2114,7 +2278,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                 <button className="btn btn-primary" onClick={() => fileInputRef.current?.click()}>
                   Choose .csv File
                 </button>
-                <button className="btn btn-quiet" onClick={() => openCsv('sample-mule-ring.csv', generateSampleCsv())}>
+                <button className="btn btn-quiet" onClick={() => void openCsv(new File([generateSampleCsv()], 'sample-mule-ring.csv', { type: 'text/csv' }))}>
                   Use Sample CSV
                 </button>
                 <button
@@ -2127,7 +2291,11 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
               <span className="note">
                 {csvModal.csv ? (
                   <>
-                    <span className="mono">{csvModal.name}</span> · {csvModal.csv.rowCount.toLocaleString()} rows ·{' '}
+                    <span className="mono">{csvModal.name}</span> ·{' '}
+                    {csvModal.csv.rowCount === null
+                      ? `${(csvModal.csv.bytes / 1e6).toFixed(1)} MB, rows counted at load`
+                      : `${csvModal.csv.rowCount.toLocaleString()} rows`}{' '}
+                    ·{' '}
                     {csvModal.csv.header.length} columns
                   </>
                 ) : (
@@ -2217,7 +2385,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
               </button>
               <button
                 className="btn btn-primary"
-                disabled={!csvModal.csv || csvModal.mapping.source < 0 || csvModal.mapping.target < 0 || Boolean(loadingMsg)}
+                disabled={!csvModal.file || !csvModal.csv || csvModal.mapping.source < 0 || csvModal.mapping.target < 0 || Boolean(loadingMsg)}
                 onClick={handleLoadCsv}
               >
                 Load Into RelateDB

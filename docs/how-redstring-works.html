@@ -809,7 +809,7 @@
     xray: ['13 · Cypher X-Ray', 'Collapsed by default. The bar shows the last query name and its time in ms. Click it to expand: you see the exact Cypher behind the view, the first 12 result rows, and a Run Cypher button for your own edits.'],
     dossier: ['14 · Dossier and actions', 'Type, name, and ID of the node you clicked. Expand +1 Hop adds its neighbors to the board. Freeze / Cut Node marks it frozen. Confirm Suspicious and Whitelist Benign write (:Judgment) audit nodes; after Auto Risk, neighbors of a confirmed node get a higher score.'],
     freeze: ['15 · Freeze Impact', 'What a freeze of this node cuts within 1-3 hops: downstream nodes, direct links, and volume halted (no volume on ICIJ). The Auto Risk Score card also appears here after you run Auto Risk.'],
-    csv: ['16 · CSV Column Mapper', 'Choose Load Your Own CSV… in the picker. Pick a file, drop one, or click Use Sample CSV. 4 dropdowns (Source, Target, Amount, Timestamp) auto-guess headers such as nameOrig, nameDest, amount, and step. The preview shows the first 3 rows with SOURCE / TARGET / AMOUNT / TIME tags. Load Into RelateDB parses up to 20,000 rows in the tab. Nothing is uploaded.']
+    csv: ['16 · CSV Column Mapper', 'Choose Load Your Own CSV… in the picker. Pick a file, drop one, or click Use Sample CSV. 4 dropdowns (Source, Target, Amount, Timestamp) auto-guess headers such as nameOrig, nameDest, amount, and step. The preview shows the first 3 rows with SOURCE / TARGET / AMOUNT / TIME tags. Load Into RelateDB streams the whole file into RelateDB in the tab, in batches, so a file of any size loads. Nothing is uploaded.']
   };
   var hots = document.querySelectorAll('.hot');
   hots.forEach(function (h) {

@@ -1,4 +1,5 @@
 import init, { RelateDb } from '@relate/relate-wasm';
+import { streamTransactionCsv, type ColumnMapping } from './csvImport';
 
 interface Envelope {
   columns: string[];
@@ -31,6 +32,8 @@ export interface GraphNode {
   /** A (:Judgment) written by an AI agent (`actor` starts with 'agent:'). */
   agent?: boolean;
   groundTruth?: boolean;
+  /** A (:Judgment {status: 'SUSPECTED'}) is on this node, from a rule such as Convicted Exposure. */
+  suspected?: boolean;
   meta?: Record<string, unknown>;
 }
 
@@ -174,6 +177,95 @@ export interface TxRow {
   holder_to?: string;
   currency?: string;
   payment_format?: string;
+  /** 'true' / '1' / 'yes' marks the account as labelled illicit (is_laundering_gt). */
+  illicit_from?: string;
+  illicit_to?: string;
+  /** Transfer status, e.g. Success / Failed. Convicted Exposure skips non-success transfers unless told not to. */
+  status?: string;
+  /** Account kind, e.g. member / outside_vpa / merchant. Convicted Exposure can filter on it. */
+  kind_from?: string;
+  kind_to?: string;
+}
+
+/** Convicted Exposure thresholds: every one is a query parameter. */
+export interface ExposureParams {
+  /** Distinct convicted accounts the candidate dealt with. */
+  minConvicted: number;
+  /** Transfers between the candidate and convicted accounts. */
+  minTransfers: number;
+  direction: 'both' | 'in' | 'out';
+  /** Account kind to keep; '' keeps every kind. */
+  kind: string;
+  /** Leave out accounts with more distinct counterparties than this: gateways and exchanges. */
+  maxCounterparties: number;
+  includeFailed: boolean;
+}
+
+export interface ExposureRow {
+  id: string;
+  label: string;
+  type: string;
+  convicted: number;
+  transfers: number;
+  amount: number;
+  counterparties: number;
+  convictedIds: string[];
+}
+
+/**
+ * Convicted Exposure, the part shared by the finder and the stamp. A convicted account has a ground-truth label
+ * (for example from fraud reports) or a CONFIRMED_MULE judgment. It starts from each candidate, so every aggregate is per account:
+ * one aggregate over all candidates of a 2M-transfer graph passes Relate's 256 MB value limit. `id(u) % $buckets`
+ * splits the candidates over several statements when one statement passes Relate's limits (runBucketed).
+ * Keep this text in step with the redstring-investigator skill and the Relate extension: exposure.check.ts fails if
+ * they drift.
+ */
+export const EXPOSURE_MATCH = `MATCH (u:Account)
+WHERE id(u) % $buckets = $bucket AND coalesce(u.is_laundering_gt, false) = false AND ($kind = '' OR u.kind = $kind)
+  AND NOT EXISTS { (:Judgment {status: 'CONFIRMED_MULE'})-[:DECIDED]->(u) }
+  AND COUNT { (u)-[:SENT]-() } >= CASE WHEN $minConvicted > $minTransfers THEN $minConvicted ELSE $minTransfers END
+CALL (u) {
+  MATCH (u)-[t:SENT]-(c:Account)
+  WHERE c <> u AND (c.is_laundering_gt = true OR EXISTS { (:Judgment {status: 'CONFIRMED_MULE'})-[:DECIDED]->(c) })
+    AND ($direction = 'both' OR ($direction = 'in' AND endNode(t) = u) OR ($direction = 'out' AND startNode(t) = u))
+    AND ($includeFailed OR t.status IS NULL OR toLower(t.status) IN ['success', 'succeeded', 'completed'])
+  RETURN count(DISTINCT c.id) AS convicted, count(t) AS transfers, sum(t.amount) AS amount, collect(DISTINCT c.id) AS convicted_ids
+}
+WITH u, convicted, transfers, amount, convicted_ids
+WHERE convicted >= $minConvicted AND transfers >= $minTransfers
+WITH u, convicted, transfers, amount, convicted_ids, size(COLLECT { MATCH (u)-[:SENT]-(x) RETURN DISTINCT x.id }) AS counterparties
+WHERE counterparties <= $maxCounterparties`;
+
+export const EXPOSURE_FIND = `${EXPOSURE_MATCH}
+RETURN u.id AS id, labels(u)[0] AS type, coalesce(u.holder_name, u.id) AS label,
+       convicted, transfers, amount, counterparties, convicted_ids[0..50] AS convicted_ids
+ORDER BY convicted DESC, transfers DESC, id
+LIMIT $limit`;
+
+/** Clears the rule's earlier stamps, so a stamp at new thresholds never leaves stale suspects behind. */
+export const EXPOSURE_CLEAR = `MATCH (j:Judgment {actor: 'rule:convicted-exposure'})
+DETACH DELETE j
+RETURN count(*) AS cleared`;
+
+export const EXPOSURE_STAMP = `${EXPOSURE_MATCH}
+CREATE (j:Judgment {id: 'EXPOSURE-' + u.id, actor: 'rule:convicted-exposure', status: 'SUSPECTED',
+  note: 'Dealt with ' + toString(convicted) + ' convicted accounts in ' + toString(transfers) + ' transfers. Rule: ' + $rule,
+  cites: [u.id] + convicted_ids, convicted: convicted, transfers: transfers, created_at: $now})-[:DECIDED]->(u)
+RETURN count(j) AS stamped`;
+
+/** An account with more links than this is a supernode (a gateway, a big merchant): Cycles never passes one. */
+const SUPERNODE_LINKS = 200;
+
+/** 4^4 = 256 statements: past that, a refusal is reported instead of split further. */
+const MAX_BUCKETS = 256;
+
+/** Relate refused a statement for size, not for a mistake in it: the same work in more, smaller statements can pass. */
+const isRelateLimit = (err: string): boolean => /NestedEvaluationBudgetExceeded|safety limit/i.test(err);
+
+/** The thresholds in words, for the stamp's note. */
+export function exposureRule(p: ExposureParams): string {
+  return `>= ${p.minConvicted} convicted, >= ${p.minTransfers} transfers, direction ${p.direction}, kind ${p.kind || 'any'}, ` +
+    `<= ${p.maxCounterparties} counterparties, ${p.includeFailed ? 'all statuses' : 'success only'}`;
 }
 
 export interface WalkCandidate {
@@ -214,21 +306,21 @@ export interface WalkResult {
 }
 
 /** Outgoing money from the cursor. */
-const WALK_SENT_CYPHER = `MATCH (a {id: $cur})-[t:SENT]->(b)
+const walkSentCypher = (L: string) => `MATCH (a${L} {id: $cur})-[t:SENT]->(b)
 RETURN b.id AS id, t.amount AS amount, t.ts AS ts, t.ts_str AS ts_str, t.payment_format AS fmt
 ORDER BY ts LIMIT 300`;
 
 /** Red-string bridges: a shared device / IP subnet, or an analyst [:SAME_AS] merge. */
-const WALK_BRIDGE_CYPHER = `MATCH (a {id: $cur})-[:USED_DEVICE|LOGGED_IN_FROM]->(x)<-[:USED_DEVICE|LOGGED_IN_FROM]-(b)
+const walkBridgeCypher = (L: string) => `MATCH (a${L} {id: $cur})-[:USED_DEVICE|LOGGED_IN_FROM]->(x)<-[:USED_DEVICE|LOGGED_IN_FROM]-(b)
 WHERE b.id <> a.id
 RETURN b.id AS id, labels(x)[0] AS kind, x.id AS via
 UNION
-MATCH (a {id: $cur})-[:SAME_AS]-(b)
+MATCH (a${L} {id: $cur})-[:SAME_AS]-(b)
 RETURN b.id AS id, 'SAME_AS' AS kind, null AS via`;
 
 /** Degree + analyst whitelist for every candidate target. */
-const WALK_STATS_CYPHER = `UNWIND $ids AS bid
-MATCH (b {id: bid})
+const walkStatsCypher = (L: string) => `UNWIND $ids AS bid
+MATCH (b${L} {id: bid})
 OPTIONAL MATCH (b)-[o:SENT]->()
 WITH b, count(o) AS out_deg
 OPTIONAL MATCH (b)<-[i:SENT]-()
@@ -237,7 +329,7 @@ OPTIONAL MATCH (j:Judgment {status: 'WHITELISTED_BENIGN'})-[:DECIDED]->(b)
 RETURN b.id AS id, coalesce(b.holder_name, b.name, b.id) AS label, out_deg, in_deg, count(j) > 0 AS benign`;
 
 /** Every ownership / officer / intermediary link from the cursor, with degree and jurisdictions. */
-const WALK_OWNERSHIP_CYPHER = `MATCH (a {id: $cur})-[r]-(b) WHERE NOT b:Judgment
+const walkOwnershipCypher = (L: string) => `MATCH (a${L} {id: $cur})-[r]-(b) WHERE NOT b:Judgment
 OPTIONAL MATCH (b)--(n) WHERE NOT n:Judgment
 WITH a, r, b, count(DISTINCT n) AS deg
 OPTIONAL MATCH (j:Judgment {status: 'WHITELISTED_BENIGN'})-[:DECIDED]->(b)
@@ -265,10 +357,10 @@ const fmtDwell = (sec: number): string => (sec < 3600 ? `${Math.round(sec / 60)}
 const byScore = (x: WalkCandidate, y: WalkCandidate): number =>
   y.score - x.score || (x.ts ?? Infinity) - (y.ts ?? Infinity) || x.toId.localeCompare(y.toId);
 
-const REACH_CYPHER = `MATCH (a {id: $aId})
+const reachCypher = (L: string) => `MATCH (a${L} {id: $aId})
 OPTIONAL MATCH (a)-[*1..3]-(n) WHERE NOT n:Judgment
 WITH count(DISTINCT n) AS reach_a
-MATCH (b {id: $bId})
+MATCH (b${L} {id: $bId})
 OPTIONAL MATCH (b)-[*1..3]-(m) WHERE NOT m:Judgment
 RETURN reach_a, count(DISTINCT m) AS reach_b`;
 
@@ -363,6 +455,13 @@ export class RedStringEngine {
   public lastRun: QueryRun | null = null;
   /** Money-flow relationship filter: `:SENT` for transaction data, any type for ICIJ ownership links. */
   private flow = ':SENT';
+  /**
+   * Every label of the store, as `:A|B|...`, for lookups by id: `(a${this.L} {id: $id})` uses the id indexes
+   * ensureIndexes creates, where `(a {id: $id})` scans every node. Empty until ensureIndexes runs.
+   */
+  private L = '';
+  /** Statements per run that last passed Relate's limits on this store, per bucketed query; see runBucketed. */
+  private buckets = new Map<string, number>();
 
   async initFresh(): Promise<void> {
     await this.open(null);
@@ -376,6 +475,8 @@ export class RedStringEngine {
     await ensureWasm();
     this.db?.free();
     this.db = null;
+    this.L = '';
+    this.buckets.clear();
     let note: string | null = null;
     if (store) {
       try {
@@ -390,7 +491,6 @@ export class RedStringEngine {
     const persistent = this.db !== null;
     this.db ??= new RelateDb();
     if (persistent && clear) this.db.reset();
-    this.db.setStatementTimeout(4000);
     const restored = persistent && num(this.run('Workspace Check', 'MATCH (n) RETURN count(n) AS n').rows[0]?.n) > 0;
     // A restored ICIJ store has no :SENT edges; its flow filter is "any link", as loadIcijBundle sets it.
     this.flow = !restored || num(this.run('Workspace Flow', 'MATCH ()-[t:SENT]->() WITH t LIMIT 1 RETURN count(t) AS n').rows[0]?.n) > 0 ? ':SENT' : '';
@@ -452,14 +552,19 @@ RETURN merges, feedback, frozen,
     };
   }
 
-  /** One full-text index over every searchable label: ids and names, fuzzy and ranked. */
-  ensureSearchIndex(): QueryRun {
-    const labels = this.run('Searchable Labels', 'MATCH (n) WHERE NOT n:Judgment RETURN DISTINCT labels(n)[0] AS l').rows
+  /** An id index per label (id lookups go through `this.L`), plus one full-text index over every searchable label. */
+  ensureIndexes(): QueryRun {
+    const labels = this.run('Store Labels', 'MATCH (n) RETURN DISTINCT labels(n)[0] AS l').rows
       .map((r) => ident(r.l, ''))
       .filter(Boolean);
+    // Judgment is in even before the first stamp: a board or a stamp looks judgments up by id later.
+    const all = Array.from(new Set([...labels, 'Judgment']));
+    for (const l of all) this.mustExecute(`CREATE INDEX ${l.toLowerCase()}_id IF NOT EXISTS FOR (n:${l}) ON (n.id)`, {});
+    this.L = `:${all.join('|')}`;
+    const searchable = labels.filter((l) => l !== 'Judgment');
     return this.run(
       'Create Full-Text Index',
-      `CREATE FULLTEXT INDEX ${SEARCH_INDEX} IF NOT EXISTS FOR (n:${labels.join('|') || 'Account'}) ON EACH [n.id, n.name, n.holder_name]`,
+      `CREATE FULLTEXT INDEX ${SEARCH_INDEX} IF NOT EXISTS FOR (n:${searchable.join('|') || 'Account'}) ON EACH [n.id, n.name, n.holder_name]`,
     );
   }
 
@@ -623,43 +728,74 @@ RETURN merges, feedback, frozen,
   }
 
   /** Bulk-load parsed CSV transactions as (:Account)-[:SENT]->(:Account). No rules run on load. */
-  loadTransactionRows(rows: TxRow[]): { loadMs: number; nodes: number; edges: number } {
+  /**
+   * Stream a transaction CSV of any size into the store, in batches: the file is never one string, and its rows are
+   * never all in memory. `holders` (id and holder name) feeds the Merger's name candidates, which compare every
+   * pair of names: it is empty above NAME_CANDIDATE_LIMIT accounts.
+   */
+  async loadTransactionCsv(
+    file: Blob,
+    mapping: ColumnMapping,
+  ): Promise<{ loadMs: number; nodes: number; edges: number; skipped: number; errors: string[]; holders: Array<{ id: string; name: string }> }> {
     if (!this.db) throw new Error('RelateDB not initialized');
     const t0 = performance.now();
-
-    const accounts = new Map<string, { id: string; holder_name: string }>();
-    for (const r of rows) {
-      if (!accounts.has(r.from_id)) accounts.set(r.from_id, { id: r.from_id, holder_name: r.holder_from || r.from_id });
-      if (!accounts.has(r.to_id)) accounts.set(r.to_id, { id: r.to_id, holder_name: r.holder_to || r.to_id });
-    }
-    this.mustExecute(
-      `UNWIND $rows AS r
-       CREATE (:Account {id: r.id, holder_name: r.holder_name, source: 'csv-upload'})`,
-      { rows: Array.from(accounts.values()) },
-    );
-    const txs = rows.map((r, i) => ({
-      tx_id: `CSV-${i + 1}`,
-      from_id: r.from_id,
-      to_id: r.to_id,
-      amount: r.amount,
-      ts: r.ts,
-      currency: r.currency ?? 'USD',
-      payment_format: r.payment_format ?? 'Unknown',
-    }));
-    for (let i = 0; i < txs.length; i += 300) {
+    // Each edge finds its two accounts by id: without this index every lookup scans all accounts.
+    this.mustExecute('CREATE INDEX account_id IF NOT EXISTS FOR (a:Account) ON (a.id)', {});
+    const holders = new Map<string, string>();
+    const illicit = new Set<string>();
+    let edges = 0;
+    const res = await streamTransactionCsv(file, mapping, (rows) => {
+      const accounts: Array<{ id: string; holder_name: string; kind: string | null }> = [];
+      const marked: string[] = [];
+      const add = (id: string, name: string | undefined, flag: string | undefined, kind: string | undefined) => {
+        // Any row that labels the account illicit is enough, also when an earlier row did not.
+        if (flag && /^(true|1|yes)$/i.test(flag) && !illicit.has(id)) {
+          illicit.add(id);
+          marked.push(id);
+        }
+        if (holders.has(id)) return;
+        holders.set(id, name || id);
+        accounts.push({ id, holder_name: name || id, kind: kind || null });
+      };
+      for (const r of rows) {
+        add(r.from_id, r.holder_from, r.illicit_from, r.kind_from);
+        add(r.to_id, r.holder_to, r.illicit_to, r.kind_to);
+      }
+      if (accounts.length > 0) {
+        this.mustExecute(
+          `UNWIND $rows AS r
+           CREATE (:Account {id: r.id, holder_name: r.holder_name, kind: r.kind, source: 'csv-upload'})`,
+          { rows: accounts },
+        );
+      }
+      if (marked.length > 0) {
+        this.mustExecute('UNWIND $ids AS id MATCH (a:Account {id: id}) SET a.is_laundering_gt = true', { ids: marked });
+      }
       this.mustExecute(
         `UNWIND $rows AS r
          MATCH (a:Account {id: r.from_id}), (b:Account {id: r.to_id})
-         CREATE (a)-[:SENT {tx_id: r.tx_id, amount: r.amount, ts: r.ts, currency: r.currency, payment_format: r.payment_format}]->(b)`,
-        { rows: txs.slice(i, i + 300) },
+         CREATE (a)-[:SENT {tx_id: r.tx_id, amount: r.amount, ts: r.ts, currency: r.currency, payment_format: r.payment_format, status: r.status}]->(b)`,
+        {
+          rows: rows.map((r) => ({
+            tx_id: `CSV-${++edges}`,
+            from_id: r.from_id,
+            to_id: r.to_id,
+            amount: r.amount,
+            ts: r.ts,
+            currency: r.currency ?? 'USD',
+            payment_format: r.payment_format ?? 'Unknown',
+            status: r.status ?? null,
+          })),
+        },
       );
-    }
-
-
+    });
     return {
       loadMs: Number((performance.now() - t0).toFixed(1)),
-      nodes: accounts.size,
-      edges: rows.length,
+      nodes: holders.size,
+      edges,
+      skipped: res.skipped,
+      errors: res.errors,
+      holders: holders.size <= NAME_CANDIDATE_LIMIT ? Array.from(holders, ([id, name]) => ({ id, name })) : [],
     };
   }
 
@@ -669,7 +805,7 @@ RETURN merges, feedback, frozen,
   }
 
   private reach(aId: string, bId: string): { a: number; b: number } {
-    const row = this.run('Bounded 3-Hop Reach', REACH_CYPHER, { aId, bId }).rows[0] ?? {};
+    const row = this.run('Bounded 3-Hop Reach', reachCypher(this.L), { aId, bId }).rows[0] ?? {};
     return { a: num(row.reach_a), b: num(row.reach_b) };
   }
 
@@ -678,7 +814,7 @@ RETURN merges, feedback, frozen,
     const before = this.reach(c.aId, c.bId);
     const run = this.run(
       'Entity Resolution Merge (:SAME_AS)',
-      `MATCH (a {id: $aId}), (b {id: $bId})
+      `MATCH (a${this.L} {id: $aId}), (b${this.L} {id: $bId})
 CREATE (a)-[:SAME_AS {reason: $reason}]->(b)
 CREATE (:Judgment {id: 'MERGE-' + $aId + '-' + $bId, actor: 'analyst-entity-merger', status: 'RESOLVED_DUPLICATE',
   note: $reason, cites: [$aId, $bId], created_at: $now})-[:DECIDED]->(a)
@@ -702,7 +838,7 @@ SET j.reach_a_before = $ab, j.reach_a_after = $aa, j.reach_b_before = $bb, j.rea
   unmerge(c: DuplicateCandidate): QueryRun {
     return this.run(
       'Undo Entity Merge',
-      `MATCH (a {id: $aId})-[r:SAME_AS]-(b {id: $bId})
+      `MATCH (a${this.L} {id: $aId})-[r:SAME_AS]-(b${this.L} {id: $bId})
 DELETE r
 WITH count(r) AS removed
 OPTIONAL MATCH (j:Judgment {id: 'MERGE-' + $aId + '-' + $bId})
@@ -752,7 +888,7 @@ RETURN removed`,
   freezeBlast(tid: string): { run: QueryRun; blast: FreezeBlast } {
     const run = this.run(
       'Freeze Blast Radius (1..3 hops)',
-      `MATCH (target {id: $tid})
+      `MATCH (target${this.L} {id: $tid})
 OPTIONAL MATCH (target)-[${this.flow}]->{1,3}(downstream) WHERE NOT downstream:Judgment AND downstream <> target
 WITH target, collect(DISTINCT downstream.id) AS cut_off
 OPTIONAL MATCH (target)-[t${this.flow}]-(other) WHERE NOT other:Judgment
@@ -823,7 +959,7 @@ RETURN size(cut_off) AS downstream_accounts, cut_off, count(t) AS direct_transfe
   setAccountFeedback(accountId: string, status: FeedbackStatus | null): QueryRun {
     const run = this.run(
       status ? `Analyst Feedback: ${status}` : 'Analyst Feedback: Clear',
-      `MATCH (a {id: $aid}) WHERE NOT a:Judgment
+      `MATCH (a${this.L} {id: $aid}) WHERE NOT a:Judgment
 OPTIONAL MATCH (old:Judgment {actor: 'analyst-feedback'})-[:DECIDED]->(a)
 DETACH DELETE old
 WITH DISTINCT a
@@ -874,7 +1010,7 @@ ORDER BY CASE WHEN toLower(n.id) = $q THEN 0 ELSE 1 END, n.id LIMIT 8`,
 DETACH DELETE old
 WITH count(*) AS cleared
 UNWIND CASE WHEN $id IS NULL THEN [] ELSE [$id] END AS fid
-MATCH (n {id: fid}) WHERE NOT n:Judgment
+MATCH (n${this.L} {id: fid}) WHERE NOT n:Judgment
 CREATE (j:Judgment {id: 'FREEZE-' + n.id, actor: 'analyst-freeze', status: 'FROZEN', created_at: $now})-[:DECIDED]->(n)
 RETURN j.id AS judgment_id, n.id AS frozen_id`,
       { id, now: new Date().toISOString() },
@@ -915,7 +1051,7 @@ RETURN j.id AS id, j.actor AS actor, j.status AS status, j.note AS note, j.cites
     const run = this.run(
       'Open Case: Judgments',
       `UNWIND $rows AS r
-MATCH (t {id: r.target_id}) WHERE NOT t:Judgment
+MATCH (t${this.L} {id: r.target_id}) WHERE NOT t:Judgment
 CREATE (j:Judgment {id: r.id, actor: r.actor, status: r.status, note: r.note, cites: r.cites, created_at: r.created_at})-[:DECIDED]->(t)
 SET j += r.extra
 RETURN count(*) AS created`,
@@ -976,7 +1112,7 @@ RETURN a.id AS a, type(r) AS rel, x.id AS x ORDER BY a, rel, x`).map((r) => [Str
     const h = Math.min(3, Math.max(1, Math.round(hops)));
     const run = this.run(
       `Reach ≤ ${h} Hops`,
-      `MATCH (a {id: $id}) OPTIONAL MATCH (a)-[*1..${h}]-(n) WHERE NOT n:Judgment
+      `MATCH (a${this.L} {id: $id}) OPTIONAL MATCH (a)-[*1..${h}]-(n) WHERE NOT n:Judgment
 RETURN a.id AS self, collect(DISTINCT n.id) AS ids`,
       { id },
     );
@@ -985,10 +1121,36 @@ RETURN a.id AS self, collect(DISTINCT n.id) AS ids`,
   }
 
   /** Every 1-hop neighbor id of a node, any relationship type, audit nodes excluded. */
+  /**
+   * What the board draws for `ids`: every link between two of them, plus at most `context / ids.length` (at least 2)
+   * other links per node, so one hub cannot use up the whole board and push the other nodes' links off it.
+   */
+  boardProjection(ids: string[], context = 360): QueryRun {
+    return this.run(
+      'Subgraph Projection',
+      `UNWIND $ids AS nid
+MATCH (a${this.L} {id: nid})
+CALL (a) {
+  MATCH (a)-[r]-(b) WHERE b.id IN $ids RETURN r, b
+  UNION ALL
+  MATCH (a)-[r]-(b) WHERE NOT b.id IN $ids WITH r, b LIMIT $per RETURN r, b
+}
+RETURN a.id AS a_id, labels(a)[0] AS a_type, coalesce(a.holder_name, a.name, a.id) AS a_label,
+       coalesce(a.is_laundering_gt, false) AS a_gt, a.actor AS a_actor,
+       EXISTS { (:Judgment {status: 'SUSPECTED'})-[:DECIDED]->(a) } AS a_suspected,
+       b.id AS b_id, labels(b)[0] AS b_type, coalesce(b.holder_name, b.name, b.id) AS b_label,
+       coalesce(b.is_laundering_gt, false) AS b_gt, b.actor AS b_actor,
+       EXISTS { (:Judgment {status: 'SUSPECTED'})-[:DECIDED]->(b) } AS b_suspected,
+       type(r) AS r_type, r.amount AS amt, r.ts AS ts, r.ts_str AS ts_str,
+       startNode(r).id AS s_id, endNode(r).id AS e_id`,
+      { ids, per: Math.max(2, Math.floor(context / Math.max(ids.length, 1))) },
+    );
+  }
+
   neighborIds(id: string): string[] {
     const run = this.run(
       'Expand +1 Hop',
-      `MATCH (a {id: $id})--(b) WHERE NOT b:Judgment RETURN DISTINCT b.id AS id LIMIT 60`,
+      `MATCH (a${this.L} {id: $id})--(b) WHERE NOT b:Judgment RETURN DISTINCT b.id AS id LIMIT 60`,
       { id },
     );
     return run.rows.map((r) => String(r.id));
@@ -998,7 +1160,7 @@ RETURN a.id AS self, collect(DISTINCT n.id) AS ids`,
   shortestPath(from: string, to: string): { run: QueryRun; ids: string[] } {
     const run = this.run(
       'Find Connection (Shortest Path)',
-      `MATCH p = SHORTEST 1 (a {id: $from})-[*1..6]-(b {id: $to})
+      `MATCH p = SHORTEST 1 (a${this.L} {id: $from})-[*1..6]-(b${this.L} {id: $to})
 WHERE NONE(n IN nodes(p) WHERE n:Judgment)
 RETURN [n IN nodes(p) | n.id] AS ids, length(p) AS hops`,
       { from, to },
@@ -1015,6 +1177,8 @@ RETURN [n IN nodes(p) | n.id] AS ids, length(p) AS hops`,
     let cypher: string;
     let params: Record<string, unknown>;
     let fmt: (r: Record<string, unknown>) => [metric: string, detail: string];
+    /** Hubs and Cycles run per bucket (runBucketed); the merged rows are ranked again by this, then by id. */
+    let rank: ((r: Record<string, unknown>) => number) | null = null;
     if (mode === 'passthrough') {
       title = timed ? `Pass-Through ≥ ${p.minPassPct}%, ≤ ${p.maxDelayMin} min` : `Pass-Through ≥ ${p.minPassPct}%`;
       params = { minRatio: p.minPassPct / 100, maxDelay: p.maxDelayMin * 60 };
@@ -1035,31 +1199,61 @@ ORDER BY relays DESC, ratio DESC LIMIT 25`;
     } else if (mode === 'hubs') {
       title = `Hubs ≥ ${p.minConnections} Connections`;
       params = { minConn: p.minConnections };
-      cypher = `MATCH (a)-[r${F}]-(b)
-WHERE NOT a:Judgment AND NOT b:Judgment AND a.id <> b.id
-WITH a, count(DISTINCT b) AS degree, count(r) AS links,
-     sum(CASE WHEN startNode(r) = a THEN 1 ELSE 0 END) AS out_links
-WHERE degree >= $minConn
+      // Per account, so each aggregate is one account's links; one aggregate over every account of a 2M-transfer
+      // graph passes Relate's 256 MB value limit. The link count only skips accounts that cannot reach $minConn.
+      cypher = `MATCH (a) WHERE id(a) % $buckets = $bucket AND NOT a:Judgment
+  AND COUNT { (a)-[${F}]-() } >= $minConn
+CALL (a) {
+  MATCH (a)-[r${F}]-(b) WHERE NOT b:Judgment AND a.id <> b.id
+  RETURN count(DISTINCT b) AS degree, count(r) AS links, sum(CASE WHEN startNode(r) = a THEN 1 ELSE 0 END) AS out_links
+}
+WITH a, degree, links, out_links WHERE degree >= $minConn
 ${head}, degree, links - out_links AS in_links, out_links
 ORDER BY degree DESC, a.id LIMIT 25`;
+      rank = (r) => num(r.degree);
       fmt = (r) => [String(num(r.degree)), `${num(r.in_links)} in · ${num(r.out_links)} out`];
     } else {
       // Quantifier bounds cannot be parameters, so the slider value is clamped to an int literal.
       const hops = Math.min(5, Math.max(2, Math.round(p.maxLoopHops)));
       title = timed ? `Cycles ≤ ${hops} Hops, ≤ ${p.loopWindowMin} min` : `Cycles ≤ ${hops} Hops`;
-      params = { window: p.loopWindowMin * 60 };
-      cypher = `MATCH p = (a)-[${F}]->{2,${hops}}(a)
-WHERE NOT a:Judgment
-WITH a, length(p) AS hops, [r IN relationships(p) | coalesce(r.ts, 0)] AS tss
-WITH a, hops, reduce(hi = tss[0], t IN tss | CASE WHEN t > hi THEN t ELSE hi END)
+      // The supernode ids, found once: checking a link count at every step of the search costs 20 times more.
+      const sup = this.run(
+        `Cycles: Supernodes (> ${SUPERNODE_LINKS} links)`,
+        `MATCH (s) WHERE NOT s:Judgment AND COUNT { (s)-[${F}]-() } > $maxLinks RETURN collect(s.id) AS ids`,
+        { maxLinks: SUPERNODE_LINKS },
+      );
+      if (sup.error) return { run: sup, rows: [] };
+      params = { window: p.loopWindowMin * 60, supernodes: sup.rows[0]?.ids ?? [] };
+      // Per account, like Hubs. A loop needs a way out and a way back, so other accounts never start a path search.
+      // Two cuts keep the search small on a dense graph without changing which loops count:
+      // - every link of a loop inside the window is within the window of the loop's first link (r0);
+      // - a loop never passes a supernode (more than SUPERNODE_LINKS links), as Auto-Walk never steps onto one.
+      cypher = `MATCH (a) WHERE id(a) % $buckets = $bucket AND NOT a:Judgment
+  AND EXISTS { (a)-[${F}]->() } AND EXISTS { (a)<-[${F}]-() } AND NOT a.id IN $supernodes
+CALL (a) {
+  MATCH p = (a)-[r0${F}]->(x WHERE NOT x.id IN $supernodes)
+            (()-[r${F} WHERE abs(coalesce(r.ts, 0) - coalesce(r0.ts, 0)) <= $window]->(m WHERE NOT m.id IN $supernodes)){1,${hops - 1}}(a)
+  WITH length(p) AS hops, [r IN relationships(p) | coalesce(r.ts, 0)] AS tss
+  WITH hops, reduce(hi = tss[0], t IN tss | CASE WHEN t > hi THEN t ELSE hi END)
             - reduce(lo = tss[0], t IN tss | CASE WHEN t < lo THEN t ELSE lo END) AS span
-WHERE span <= $window
-WITH a, count(*) AS loops, min(hops) AS shortest, min(span) AS tightest
+  WHERE span <= $window
+  RETURN count(*) AS loops, min(hops) AS shortest, min(span) AS tightest
+}
+WITH a, loops, shortest, tightest WHERE loops > 0
 ${head}, loops, shortest, tightest
 ORDER BY loops DESC, a.id LIMIT 25`;
+      rank = (r) => num(r.loops);
       fmt = (r) => [String(num(r.loops)), `shortest ${num(r.shortest)} hops${timed ? ` · within ${Math.round(num(r.tightest) / 60)} min` : ''}`];
     }
-    const run = this.run(title, cypher, params);
+    let run: QueryRun;
+    if (rank) {
+      const merged = this.runBucketed(mode, title, cypher, params);
+      const by = rank;
+      const rows = [...merged.rows].sort((x, y) => by(y) - by(x) || (String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0)).slice(0, 25);
+      run = { ...merged, rows };
+    } else {
+      run = this.run(title, cypher, params);
+    }
     return {
       run,
       rows: run.rows.map((r) => {
@@ -1079,7 +1273,7 @@ ORDER BY loops DESC, a.id LIMIT 25`;
     const mode: WalkResult['mode'] = num(probe.rows[0]?.n) > 0 ? 'transaction' : 'ownership';
     const seedRow = this.run(
       'Graph-Walking Cursor: Seed',
-      `MATCH (a {id: $id}) RETURN coalesce(a.holder_name, a.name, a.id) AS label LIMIT 1`,
+      `MATCH (a${this.L} {id: $id}) RETURN coalesce(a.holder_name, a.name, a.id) AS label LIMIT 1`,
       { id: seedId },
     ).rows[0];
     const seedLabel = String(seedRow?.label ?? seedId);
@@ -1174,11 +1368,11 @@ ORDER BY loops DESC, a.id LIMIT 25`;
     /** A loop only counts when it is 2+ hops long and every hop so far moved money. */
     canCloseCycle: boolean,
   ): Sink[] {
-    const sent = q('Walk: Outgoing :SENT', WALK_SENT_CYPHER, { cur: current });
-    const bridges = q('Walk: Red-String Bridges', WALK_BRIDGE_CYPHER, { cur: current }).filter((b) => String(b.id) !== current);
+    const sent = q('Walk: Outgoing :SENT', walkSentCypher(this.L), { cur: current });
+    const bridges = q('Walk: Red-String Bridges', walkBridgeCypher(this.L), { cur: current }).filter((b) => String(b.id) !== current);
     const ids = Array.from(new Set([...sent, ...bridges].map((r) => String(r.id))));
     if (ids.length === 0) return [];
-    const stats = new Map(q('Walk: Target Degree + Whitelist', WALK_STATS_CYPHER, { ids }).map((r) => [String(r.id), r]));
+    const stats = new Map(q('Walk: Target Degree + Whitelist', walkStatsCypher(this.L), { ids }).map((r) => [String(r.id), r]));
 
     const best = new Map<string, Sink>();
     for (const e of sent) {
@@ -1253,7 +1447,7 @@ ORDER BY loops DESC, a.id LIMIT 25`;
 
   private walkOwnershipHop(q: HopQuery, current: string, visited: string[], maxDegree: number): Sink[] {
     const best = new Map<string, Sink>();
-    for (const r of q('Walk: Ownership Links', WALK_OWNERSHIP_CYPHER, { cur: current })) {
+    for (const r of q('Walk: Ownership Links', walkOwnershipCypher(this.L), { cur: current })) {
       const id = String(r.id);
       const rel = String(r.rel);
       const deg = num(r.deg);
@@ -1282,11 +1476,83 @@ ORDER BY loops DESC, a.id LIMIT 25`;
     return Array.from(best.values());
   }
 
+  /**
+   * Run `cypher` once per bucket (`id(node) % $buckets = $bucket`), starting from the bucket count that last worked
+   * for `key` on this store, and merge the rows. When Relate refuses a bucket for its value or nested-evaluation
+   * limit, `before` runs again (a stamp clears its partial work there) and every bucket runs again with 4 times as
+   * many buckets. Small cases stay one statement.
+   */
+  private runBucketed(key: string, label: string, cypher: string, params: Record<string, unknown>, before?: () => void): QueryRun {
+    for (let buckets = this.buckets.get(key) ?? 1; ; buckets *= 4) {
+      before?.();
+      const runs: QueryRun[] = [];
+      let refused = '';
+      for (let bucket = 0; bucket < buckets && !refused; bucket++) {
+        const r = this.run(label, cypher, { ...params, buckets, bucket });
+        if (r.error && isRelateLimit(r.error) && buckets < MAX_BUCKETS) refused = r.error;
+        else if (r.error) {
+          this.lastRun = r;
+          return r;
+        } else runs.push(r);
+      }
+      if (refused) continue;
+      this.buckets.set(key, buckets);
+      const run: QueryRun = {
+        label: buckets === 1 ? label : `${label} (${buckets} statements, id % ${buckets})`,
+        cypher: runs[0].cypher,
+        elapsedMs: Number(runs.reduce((sum, r) => sum + r.elapsedMs, 0).toFixed(2)),
+        rows: runs.flatMap((r) => r.rows),
+        error: null,
+      };
+      this.lastRun = run;
+      return run;
+    }
+  }
+
+  /** Accounts that dealt with convicted accounts, at the analyst's thresholds: the top `limit` over all buckets. */
+  findExposure(p: ExposureParams, limit = 25): { run: QueryRun; rows: ExposureRow[] } {
+    const run = this.runBucketed('exposure', `Convicted Exposure >= ${p.minConvicted} convicted, >= ${p.minTransfers} transfers`, EXPOSURE_FIND, { ...p, limit });
+    if (run.error) throw new Error(run.error);
+    const rows = run.rows
+      .map((r) => ({
+        id: String(r.id), label: String(r.label), type: String(r.type),
+        convicted: num(r.convicted), transfers: num(r.transfers), amount: num(r.amount), counterparties: num(r.counterparties),
+        convictedIds: ((r.convicted_ids as unknown[] | null) ?? []).map(String),
+      }))
+      // Each bucket is sorted; the merge sorts again by the same keys.
+      .sort((a, b) => b.convicted - a.convicted || b.transfers - a.transfers || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .slice(0, limit);
+    return { run: { ...run, rows: run.rows.slice(0, limit) }, rows };
+  }
+
+  /** Account kinds in the store, for the Convicted Exposure filter. */
+  accountKinds(): string[] {
+    return this.run('Account Kinds', 'MATCH (a:Account) WHERE a.kind IS NOT NULL RETURN DISTINCT a.kind AS k ORDER BY k')
+      .rows.map((r) => String(r.k));
+  }
+
+  /**
+   * Stamp every match (not only the top 25) as (:Judgment {actor: 'rule:convicted-exposure', status: 'SUSPECTED'}),
+   * after clearing the rule's earlier stamps. Cites hold the suspect and every convicted account it dealt with.
+   */
+  stampExposure(p: ExposureParams): { cleared: number; stamped: number; runs: QueryRun[] } {
+    let cleared = -1;
+    const clear = (): void => {
+      const r = this.run('Convicted Exposure: Clear Old Stamps', EXPOSURE_CLEAR);
+      if (r.error) throw new Error(r.error);
+      // Only the first clear removes the analyst's older stamps; a retry clears this stamp's own partial buckets.
+      if (cleared < 0) cleared = num(r.rows[0]?.cleared);
+    };
+    const run = this.runBucketed('exposure', 'Convicted Exposure: Stamp SUSPECTED', EXPOSURE_STAMP, { ...p, rule: exposureRule(p), now: new Date().toISOString() }, clear);
+    if (run.error) throw new Error(run.error);
+    return { cleared, stamped: run.rows.reduce((sum, r) => sum + num(r.stamped), 0), runs: [run] };
+  }
+
   /** Write the walk as an auditable (:Judgment)-[:DECIDED]->(seed). Re-stamping replaces the old one. */
   stampWalkJudgment(walk: WalkResult): QueryRun {
     const run = this.run(
       'Stamp Walk (:Judgment)',
-      `MATCH (a {id: $seed}) WHERE NOT a:Judgment
+      `MATCH (a${this.L} {id: $seed}) WHERE NOT a:Judgment
 OPTIONAL MATCH (old:Judgment {id: 'WALK-' + $seed})
 DETACH DELETE old
 WITH DISTINCT a
@@ -1551,6 +1817,9 @@ function initialVariant(ta: string[], tb: string[]): boolean {
  * Fuzzy duplicate-identity candidates, strongest variants first (max 12).
  * `includeIdenticalTwins=false` skips byte-identical names, which collide by chance in synthetic KYC data.
  */
+/** computeNameCandidates compares every pair of names: above this many it would freeze the tab. */
+export const NAME_CANDIDATE_LIMIT = 5000;
+
 export function computeNameCandidates(
   items: Array<{ id: string; name: string }>,
   includeIdenticalTwins = true,
