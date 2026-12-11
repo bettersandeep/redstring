@@ -185,7 +185,7 @@ export default function AgentPanel({ engine, caseKey, suggestions, onTouch, onDo
         <form onSubmit={submit} style={{ display: 'flex', gap: 8, marginTop: 8 }}>
           <input
             className="field-input"
-            placeholder={messages.current.length ? 'Ask a follow-up…' : 'Ask the local agent about this case…'}
+            placeholder={messages.current.length ? 'Ask a follow-up…' : 'Ask about this case…'}
             aria-label="Question for the agent"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
@@ -204,8 +204,8 @@ export default function AgentPanel({ engine, caseKey, suggestions, onTouch, onDo
         </form>
 
         <div style={{ marginTop: 10 }}>
-          <button type="button" className="btn btn-block" onClick={onReplay}>
-            No local model running? Open Recorded MCP Agent Session
+          <button type="button" className="btn btn-block" style={{ whiteSpace: 'normal' }} onClick={onReplay}>
+            No local model? Open the recorded run
           </button>
         </div>
 
