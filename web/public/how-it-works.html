@@ -181,9 +181,10 @@
   .m-box { background: var(--card); border: 1px solid var(--line); border-radius: 2px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
   .m-input { border: 1px solid var(--line); background: var(--parch); padding: 3px 5px; color: var(--muted); font-size: 10px; }
   .m-btn { background: var(--ink); color: var(--parch); text-align: center; padding: 3px 4px; font-weight: 600; font-size: 10px; }
+  .m-btn.red { background: var(--red); }
   .m-btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line2); }
-  .m-seg { display: grid; grid-template-columns: 1.35fr .9fr 1fr 1.15fr; border: 1px solid var(--line2); font-size: 8.5px; font-weight: 600; text-align: center; white-space: nowrap; }
-  .m-seg span { padding: 2px 0; }
+  .m-seg { display: grid; grid-template-columns: 1.4fr .8fr .95fr 1.15fr 1.2fr; border: 1px solid var(--line2); font-size: 8.5px; font-weight: 600; text-align: center; white-space: nowrap; }
+  .m-seg span { padding: 2px 0; font-size: 7.5px; }
   .m-seg span.on { background: var(--ink); color: var(--parch); }
   .m-slider { display: flex; justify-content: space-between; font-size: 10px; }
   .m-track { height: 2px; background: var(--line); }
@@ -473,7 +474,7 @@
         <div class="hot" data-k="dataset" style="padding:2px 12px 2px 2px"><span class="tagn">1</span><span class="m-select"><span class="m-kick">DATASET</span> IBM AMLworld (Banks) &#9662;</span></div>
         <div style="flex:1"></div>
         <div class="hot" data-k="help" style="display:flex;gap:5px;padding:2px 12px 2px 2px"><span class="tagn">2</span><span class="m-chip">How It Works</span><span class="m-chip">Guide</span></div>
-        <div class="hot" data-k="export" style="display:flex;gap:5px;padding:2px 12px 2px 2px"><span class="tagn">3</span><span class="m-chip">Seal Card</span><span class="m-chip red">Export SAR</span></div>
+        <div class="hot" data-k="export" style="display:flex;gap:5px;padding:2px 12px 2px 2px"><span class="tagn">3</span><span class="m-chip">Seal Card</span><span class="m-chip">Export Case</span><span class="m-chip red">Export SAR</span></div>
       </div>
       <div class="m-body">
         <div class="m-side">
@@ -488,7 +489,7 @@
             <div style="display:flex;gap:4px"><div class="m-input mono" style="flex:1">MULE-V01</div><div class="m-input mono" style="flex:1">MULE-CASH</div></div>
             <div class="m-btn">Trace Path</div></div>
           <div class="m-box hot" data-k="finder"><span class="tagn">10</span><span class="m-lbl">03 Pattern Finder</span>
-            <div class="m-seg"><span class="on">Pass-Through</span><span>Hubs</span><span>Cycles</span><span>Auto Risk</span></div>
+            <div class="m-seg"><span class="on">Pass-Through</span><span>Hubs</span><span>Cycles</span><span>Auto Risk</span><span>Exposure</span></div>
             <div class="m-slider"><span>Min Pass-Through</span><span class="mono">&ge; 75%</span></div>
             <div class="m-track"><i style="width:50%"></i></div>
             <div class="m-slider"><span>Max Hop Delay</span><span class="mono">&le; 60 min</span></div>
@@ -514,7 +515,7 @@
         </div>
         <div class="m-insp">
           <div class="m-box hot" data-k="dossier"><span class="tagn">14</span><span class="m-lbl">Account</span><b>Rahul Sharma</b><div class="mono" style="color:var(--muted)">MULE-HUB1</div>
-            <div class="m-btn">Expand +1 Hop</div><div class="m-btn ghost">Freeze / Cut Node</div>
+            <div class="m-btn red">Expand +1 Hop</div><div class="m-btn">Auto-Walk Ring (5 hops)</div><div class="m-btn ghost">Freeze / Cut Node</div>
             <div style="display:flex;gap:3px"><div class="m-btn ghost" style="flex:1">Confirm Suspicious</div><div class="m-btn ghost" style="flex:1">Whitelist Benign</div></div></div>
           <div class="m-box hot" data-k="freeze"><span class="tagn">15</span><span class="m-lbl">Freeze Impact &middot; 1-3 hops</span>Downstream nodes &middot; Direct links &middot; Volume halted</div>
           <div class="m-box"><span class="m-lbl">Overview</span>Case &middot; Mode &middot; Privacy</div>
@@ -791,22 +792,22 @@
 
   /* ---------- Stage 5: cheat sheet ---------- */
   var HELP = {
-    dataset: ['1 · Dataset picker', 'Pick what to investigate: IBM AMLworld (Banks, simulated, 825 accounts), PaySim (Mobile Money, simulated, 1,535 wallets), ICIJ Offshore (Real Shells, 640 nodes), or Load Your Own CSV… to open the Column Mapper (16). The badge next to it shows nodes, edges, and load time. Switching resets the board.'],
-    help: ['2 · How It Works and Guide', 'How It Works opens this page in a new tab. Guide reopens the Quick Guide card, with the 60-second case and the ICIJ merge demo.'],
-    export: ['3 · Seal Card and Export SAR', 'Seal Card saves a one-page .svg case card: the case, the last query, graph size, freeze impact, and merges. Export SAR saves a .md dossier with the selected and frozen node, analyst feedback, merges, the exact last Cypher with its time, and an escalation checklist.'],
-    explore: ['4 · Explore tab', 'The zero-assumption workspace. 3 numbered tools (8, 9, 10) and a Source note that says where the data comes from. No detector runs until you use one.'],
+    dataset: ['1 · Dataset picker', 'Pick what to investigate: IBM AMLworld (Banks, simulated, 825 accounts), PaySim (Mobile Money, simulated, 1,535 wallets), ICIJ Bridge Atlas (the full leak graph), ICIJ Offshore (Real Shells, 640 nodes), or Synthetic Payments (199,361 made-up UPI-style transfers around 1,300 reported members). Load Your Own CSV… opens the Column Mapper (16); Open Case File (.json)… opens a case exported from here or written by an agent over MCP; Open Real Agent Session shows a recorded Claude run. The badge next to it shows nodes, edges, and load time. Switching resets the board.'],
+    help: ['2 · How It Works and Guide', 'How It Works opens this page in a new tab. Guide reopens the Quick Guide card with 4 guided starts: why flat rules miss a ring, who paid the reported accounts (Synthetic Payments), the local agent, and the ICIJ merge.'],
+    export: ['3 · Seal Card, Export Case and Export SAR', 'Seal Card saves a one-page .svg case card: the case, the last query, graph size, freeze impact, and merges. Export Case saves the whole case as .json with every judgment and merge: scripts/case_to_rl.py turns it into a .rl file for the Relate CLI and the MCP server, and Open Case File brings it back. Export SAR saves a .md dossier with the selected and frozen node, analyst feedback, merges, the exact last Cypher with its time, and an escalation checklist.'],
+    explore: ['4 · Explore tab', 'The zero-assumption workspace. 3 numbered tools (8, 9, 10) and a Source note that says where the data comes from. No detector runs until you use one. The Agent tab next to it lets a local model (Ollama or vLLM) run Cypher on this case with the same 3 tools as the Relate MCP server, and stamp a cited (:Judgment).'],
     merger: ['5 · Merger tab', 'Lists names that look like the same person or company spelled differently. Merge (:SAME_AS) writes a reversible [:SAME_AS] link and a (:Judgment) note, then shows the 3-hop reach gained. Real ICIJ pairs: BIGLAND (+9) and MOSSFON NOMINEES (+10). Undo Merge reverses it.'],
     evasion: ['6 · Evasion tab (IBM AMLworld)', 'Play the launderer. 4 tricks run as real Cypher writes: split into smurfs, insert an extra mule hop, add a 45-minute delay, swap to a burner device. On the clean planted ring every check is CAUGHT. Smurfing turns the FLAT amount rule MISSED and the delay turns the FLAT velocity rule MISSED, while every GRAPH check stays CAUGHT. Tighten Cypher Rule patches the 2 flat rules. Reset Clean Ring starts over.'],
     pipeline: ['7 · Pipeline tab', 'A reference card for the warehouse-to-browser pipeline: rows scanned for the loaded dataset, the extract_case.py radius and supernode cap, and the reactive benchmark (ring recall 98.2% vs 86.8% for random picks at the same budget, precision 59.3% vs 50.2% for the unfiltered 2-hop neighbourhood). It shows the commands to carve a case, run the blind scan, run the benchmark, and serve a case over MCP.'],
     search: ['8 · 01 Search', 'Type part of a name or an ID. Up to 8 matches show. Click one to put that node alone at the center of the board and open its dossier.'],
     path: ['9 · 02 Find Connection', 'Enter a From ID and a To ID (or click Use selected), then Trace Path. A Cypher SHORTEST 1 query finds the shortest link chain up to 6 hops, in any direction. The chain turns ink-black. If none exists, it says "No connection within 6 hops".'],
-    finder: ['10 · 03 Pattern Finder', 'Pick Pass-Through, Hubs, Cycles, or Auto Risk. Each slider (pass-through %, hop delay, min connections, loop length, loop window, min risk score) is a live Cypher parameter: move it and the top 25 results re-run. On labelled datasets a line shows how many real results carry an illicit label; rows from the planted calibration ring are tagged and counted apart. Labels are shown, never used to search. A case file without timestamps hides the time sliders.'],
+    finder: ['10 · 03 Pattern Finder', 'Pick Pass-Through, Hubs, Cycles, Auto Risk, or Exposure. Exposure starts from accounts labelled illicit (or judged CONFIRMED_MULE) and lists who dealt with them: set the minimum number of distinct convicted counterparties and transfers, the direction, the account kind, a cap on total counterparties that drops payment gateways, and whether failed transfers count. Exposure runs on Find; Stamp All as Suspected writes one cited SUSPECTED (:Judgment) per match. For the other modes each slider (pass-through %, hop delay, min connections, loop length, loop window, min risk score) is a live Cypher parameter: move it and the top 25 results re-run. On labelled datasets a line shows how many real results carry an illicit label; rows from the planted calibration ring are tagged and counted apart. Labels are shown, never used to search. A case file without timestamps hides the time sliders.'],
     reel: ['11 · Film Reel', 'Replays the payments on the board in time order. PLAY / PAUSE, STEP one timestamp, RESET to the full graph, or drag the slider. Shown for transaction data with timestamps: not for ICIJ ownership links.'],
-    board: ['12 · Investigation board', 'The graph. Solid crimson = flagged by your current search, path, or pattern. Hollow rings = accounts. Ink-black lines = your traced path. Crimson dashed lines = a red string: shared device, shared IP, or a SAME_AS merge. White ring with blue dashes = frozen. Hover for a name, click to open the dossier.'],
+    board: ['12 · Investigation board', 'The graph. Solid crimson = flagged by your current search, path, or pattern. Hollow rings = accounts. A crimson outer ring = labelled illicit in the data. An amber dashed outer ring = stamped SUSPECTED (for example by Exposure). During Auto-Walk only the transfers it followed are drawn red. Ink-black lines = your traced path. Crimson dashed lines = a red string: shared device, shared IP, or a SAME_AS merge. White ring with blue dashes = frozen. Hover for a name, click to open the dossier.'],
     xray: ['13 · Cypher X-Ray', 'Collapsed by default. The bar shows the last query name and its time in ms. Click it to expand: you see the exact Cypher behind the view, the first 12 result rows, and a Run Cypher button for your own edits.'],
-    dossier: ['14 · Dossier and actions', 'Type, name, and ID of the node you clicked. Expand +1 Hop adds its neighbors to the board. Freeze / Cut Node marks it frozen. Confirm Suspicious and Whitelist Benign write (:Judgment) audit nodes; after Auto Risk, neighbors of a confirmed node get a higher score.'],
+    dossier: ['14 · Dossier and actions', 'Type, name, and ID of the node you clicked. Expand +1 Hop adds its neighbors to the board. Auto-Walk follows the money up to 5 hops, one scored edge at a time: +40 forward in time, +25 the receiver sends money on within 24 hours (or the transfer is a cash-out), +30 fast dwell (under 60 minutes, 50-105% of the amount kept), +35 a shared device, IP or SAME_AS, +45 a closed loop. It skips failed transfers, supernodes (over 200 links) and whitelisted accounts, and says why it stopped. Stamp Walk as (:Judgment) saves the walk. Freeze / Cut Node marks it frozen. Confirm Suspicious and Whitelist Benign write (:Judgment) audit nodes; after Auto Risk, neighbors of a confirmed node get a higher score.'],
     freeze: ['15 · Freeze Impact', 'What a freeze of this node cuts within 1-3 hops: downstream nodes, direct links, and volume halted (no volume on ICIJ). The Auto Risk Score card also appears here after you run Auto Risk.'],
-    csv: ['16 · CSV Column Mapper', 'Choose Load Your Own CSV… in the picker. Pick a file, drop one, or click Use Sample CSV. 4 dropdowns (Source, Target, Amount, Timestamp) auto-guess headers such as nameOrig, nameDest, amount, and step. The preview shows the first 3 rows with SOURCE / TARGET / AMOUNT / TIME tags. Load Into RelateDB streams the whole file into RelateDB in the tab, in batches, so a file of any size loads. Nothing is uploaded.']
+    csv: ['16 · CSV Column Mapper', 'Choose Load Your Own CSV… in the picker. Pick a file, drop one, or click Use Sample CSV. 4 dropdowns (Source, Target, Amount, Timestamp) auto-guess headers such as nameOrig, nameDest, amount, and step. Optional columns load by name: holder_from, holder_to, currency, payment_format, status (only success / succeeded / completed counts as money moved), kind_from, kind_to (account kind, for the Exposure filter), and illicit_from, illicit_to (true / 1 / yes labels the account illicit). The preview shows the first 3 rows with SOURCE / TARGET / AMOUNT / TIME tags. Load Into RelateDB streams the whole file into RelateDB in the tab, in batches, so a file of any size loads. Nothing is uploaded.']
   };
   var hots = document.querySelectorAll('.hot');
   hots.forEach(function (h) {
