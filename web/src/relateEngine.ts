@@ -307,8 +307,23 @@ export interface WalkResult {
 
 /** Outgoing money from the cursor. */
 const walkSentCypher = (L: string) => `MATCH (a${L} {id: $cur})-[t:SENT]->(b)
-RETURN b.id AS id, t.amount AS amount, t.ts AS ts, t.ts_str AS ts_str, t.payment_format AS fmt
+RETURN b.id AS id, t.amount AS amount, t.ts AS ts, t.ts_str AS ts_str, t.payment_format AS fmt, t.status AS status
 ORDER BY ts LIMIT 300`;
+
+/** A transfer moved money unless its status says otherwise; data without a status column counts as moved. */
+const MOVED_STATUSES = ['success', 'succeeded', 'completed'];
+const movedMoney = (status: unknown): boolean => status == null || MOVED_STATUSES.includes(String(status).toLowerCase());
+/** How long after a transfer the receiver must send money on for "money moves on". */
+const ONWARD_WINDOW_SEC = 86400;
+
+/** For each (target, arrival time): does the target send money on within the window? */
+const walkOnwardCypher = (L: string) => `UNWIND $pairs AS p
+MATCH (b${L} {id: p.id})
+RETURN p.id AS id, p.ts AS ts, COUNT {
+  MATCH (b)-[o:SENT]->(x) WHERE x <> b
+    AND (o.status IS NULL OR toLower(o.status) IN $moved)
+    AND (p.ts IS NULL OR (o.ts >= p.ts AND o.ts - p.ts <= $window))
+} > 0 AS onward`;
 
 /** Red-string bridges: a shared device / IP subnet, or an analyst [:SAME_AS] merge. */
 const walkBridgeCypher = (L: string) => `MATCH (a${L} {id: $cur})-[:USED_DEVICE|LOGGED_IN_FROM]->(x)<-[:USED_DEVICE|LOGGED_IN_FROM]-(b)
@@ -1283,6 +1298,18 @@ ORDER BY loops DESC, a.id LIMIT 25`;
    * Graph-walking cursor: from a seed, follow the single most suspicious real edge per hop,
    * queried live from RelateDB. Every score is a named rule; runner-up branches are kept for the analyst.
    */
+  /** Successful money transfers out of and into one account. */
+  moneyDegree(id: string): { out: number; in: number } {
+    const r = this.run(
+      'Money In / Out',
+      `MATCH (a${this.L} {id: $id})
+RETURN COUNT { (a)-[o:SENT]->() WHERE o.status IS NULL OR toLower(o.status) IN $moved } AS out,
+       COUNT { (a)<-[i:SENT]-() WHERE i.status IS NULL OR toLower(i.status) IN $moved } AS in`,
+      { id, moved: MOVED_STATUSES },
+    ).rows[0];
+    return { out: num(r?.out), in: num(r?.in) };
+  }
+
   runGraphWalk(seedId: string, maxHops = 5, maxDegree = 200): WalkResult {
     const t0 = performance.now();
     const probe = this.run('Graph-Walking Cursor: Mode', `MATCH ()-[t:SENT]->() WITH t LIMIT 1 RETURN count(t) AS n`);
@@ -1385,6 +1412,15 @@ ORDER BY loops DESC, a.id LIMIT 25`;
     canCloseCycle: boolean,
   ): Sink[] {
     const sent = q('Walk: Outgoing :SENT', walkSentCypher(this.L), { cur: current });
+    const moved = sent.filter((e) => movedMoney(e.status));
+    const pairs = Array.from(new Map(moved.map((e) => [`${e.id}|${e.ts}`, { id: String(e.id), ts: e.ts == null ? null : num(e.ts) }])).values());
+    const onward = new Set(
+      pairs.length === 0
+        ? []
+        : q('Walk: Money Moves On', walkOnwardCypher(this.L), { pairs, moved: MOVED_STATUSES, window: ONWARD_WINDOW_SEC })
+            .filter((r) => r.onward === true)
+            .map((r) => `${r.id}|${r.ts}`),
+    );
     const bridges = q('Walk: Red-String Bridges', walkBridgeCypher(this.L), { cur: current }).filter((b) => String(b.id) !== current);
     const ids = Array.from(new Set([...sent, ...bridges].map((r) => String(r.id))));
     if (ids.length === 0) return [];
@@ -1423,6 +1459,15 @@ ORDER BY loops DESC, a.id LIMIT 25`;
       }
       if (!forward && !c.skippedReason) c.skippedReason = 'Backward in time';
       c.sink = CASHOUT_FORMATS.has(String(e.fmt ?? '')) ? `received a ${String(e.fmt)} transfer` : undefined;
+      // Money that keeps moving is the trail; a cash-out ends it on purpose and scores the same.
+      if (c.sink) {
+        c.score += 25;
+        c.reasons.push(`+25 cash-out (${String(e.fmt)})`);
+      } else if (onward.has(`${id}|${e.ts == null ? null : num(e.ts)}`)) {
+        c.score += 25;
+        c.reasons.push(timed ? '+25 money moves on within 24h' : '+25 money moves on');
+      }
+      if (!movedMoney(e.status)) c.skippedReason = `${String(e.status)} transfer: no money moved`;
       const prev = best.get(id);
       if (!prev || byScore(c, prev) < 0 || (prev.skippedReason && !c.skippedReason)) best.set(id, c);
     }

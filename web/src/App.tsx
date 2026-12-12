@@ -804,7 +804,14 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     setWalkHop(startHop ?? walkedHops(w));
     setWalkPlaying(false);
     setWalkNote(null);
-    setFeedbackNote(moved ? null : `Auto-Walk took no hop from ${w.seedId}: ${w.summary.replace(/^Walk from \S+ \([^)]*\) /, '')} The board is unchanged.`);
+    const money = moved ? null : await engine.moneyDegree(w.seedId);
+    setFeedbackNote(
+      moved
+        ? null
+        : money && money.out === 0 && money.in > 0
+          ? `${w.seedId} only receives money in this data (${money.in.toLocaleString('en-US')} payments in, none out), so Auto-Walk has nothing to follow out of it. Expand +1 Hop shows who pays it; Auto-Walk from one of them. The board is unchanged.`
+          : `Auto-Walk took no hop from ${w.seedId}: ${w.summary.replace(/^Walk from \S+ \([^)]*\) /, '')} The board is unchanged.`,
+    );
     return w;
   }
 
@@ -1226,6 +1233,13 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     () => (walk && walkHop > 0 ? walk.steps[walkHop - 1].alternatives.map((a) => a.toId) : []),
     [walk, walkHop],
   );
+  const walkLegTs = useMemo(() => {
+    const legs: Record<string, number> = {};
+    walk?.steps.forEach((s) => {
+      if (s.chosen?.edgeType === 'SENT' && s.chosen.ts !== undefined) legs[`${s.fromId}\u0000${s.chosen.toId}`] = s.chosen.ts;
+    });
+    return legs;
+  }, [walk]);
   const walkStop = walk?.steps[walk.steps.length - 1]?.stopReason ?? null;
 
   return (
@@ -1879,6 +1893,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
             showTimelapse={hasFlow && timed}
             walkPath={walkPath}
             walkAlts={walkAlts}
+            walkLegTs={walkLegTs}
             overlay={
               demo && (
                 <div className="demo-caption" role="status" aria-live="polite">

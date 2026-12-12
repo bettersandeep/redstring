@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initSync } from '@relate/relate-wasm';
+import { guessMapping, readCsvHead } from './csvImport';
 import { RedStringEngine, type EvasionMutation, type WalkResult } from './relateEngine';
 
 initSync({ module: readFileSync('node_modules/@relate/relate-wasm/relate_bg.wasm') });
@@ -109,4 +110,24 @@ const own = engine.runGraphWalk(officer.id, 5);
 show(own);
 assert.equal(own.mode, 'ownership');
 assert.ok(own.steps.at(-1)!.stopReason);
+// Payments: skip a failed transfer, and prefer money that moves on over an earlier payment to a merchant that never pays out.
+const payments = new Blob([
+  'from_id,to_id,amount,ts,status\n' +
+    'S,SHOP,30,2026-12-01T08:00:00Z,Success\n' +
+    'S,X,1000,2026-12-01T08:05:00Z,Failed\n' +
+    'X,X2,990,2026-12-01T08:06:00Z,Success\n' +
+    'S,Y,900,2026-12-01T08:10:00Z,Success\n' +
+    'Y,Z,850,2026-12-01T08:20:00Z,Success\n' +
+    'Q,S,950,2026-12-01T07:55:00Z,Success\n',
+]);
+await engine.initFresh();
+await engine.loadTransactionCsv(payments, guessMapping((await readCsvHead(payments)).header));
+engine.ensureIndexes();
+const pay = engine.runGraphWalk('S', 5);
+show(pay);
+assert.deepEqual(path(pay), ['S', 'Y', 'Z']);
+assert.ok(pay.steps[0].chosen!.reasons.includes('+25 money moves on within 24h'));
+assert.ok(pay.steps[0].alternatives.some((a) => a.toId === 'X' && a.skippedReason === 'Failed transfer: no money moved'), 'failed transfer skipped');
+assert.ok(pay.steps[0].alternatives.some((a) => a.toId === 'SHOP' && !a.skippedReason), 'merchant kept as a lower branch');
+assert.equal(pay.steps.at(-1)?.stopReason, 'END_OF_DATA');
 console.log('walk.check: all passed');

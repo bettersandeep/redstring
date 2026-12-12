@@ -76,9 +76,10 @@ Transaction case, per candidate edge from the current account:
 
 - `+40` forward in time: `ts` is at or after the arrival time at the current account. With no timestamps: `+40` onward flow.
 - `+30` fast dwell: sent within 60 minutes of arrival and 50% to 105% of the arrived amount.
+- `+25` money moves on: the receiving account sends money on (a successful `:SENT`) within 24 hours after this transfer; with no timestamps, at any time. A transfer with a cash-out `payment_format` gets the same `+25` as cash-out.
 - `+35` red-string bridge: a shared `:Device` or `:IPSubnet`, or a `[:SAME_AS]`.
 - `+45` cycle closed: forward edge back to an account already on the walk, after 2+ money hops.
-- Skip: backward in time, already walked, degree above 200 (supernode), or a `WHITELISTED_BENIGN` judgment.
+- Skip: backward in time, already walked, degree above 200 (supernode), a `WHITELISTED_BENIGN` judgment, or a transfer whose `status` is set and is not `success`, `succeeded` or `completed` (no money moved).
 - Ties go to the earlier transfer, then the lower id.
 
 Stops:

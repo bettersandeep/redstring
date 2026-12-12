@@ -27,7 +27,7 @@ Built for the [Relate by Neo4j Hackathon ("Context, Connected")](https://relate.
 1. **Real data at full scale.** All 2,016,521 nodes of ICIJ Offshore Leaks fit in one 160 MB Relate file. RedString finds 749 strong spelling bridges between networks that ICIJ never linked; a hand check of 50 found 46 likely the same party and 0 different.
 2. **Human and agent on one case file.** Claude gets the same three tools as the Relate MCP server, runs Cypher on the case, cites node ids for every claim, and stamps a `(:Judgment)` next to the analyst's. In a recorded session it disputed the analyst's merge.
 3. **Why a graph.** A launderer who splits, delays and adds hops beats flat bank rules; the multi-hop graph checks still catch the ring, and graph expansion from a seed reaches 98.2% recall.
-4. **One file, every Relate surface.** The same case opens in the browser (WASM + OPFS), the Relate CLI, a custom `relate run redstring` extension (75/75 parity with the browser) and `relate serve --mcp`.
+4. **One file, every Relate surface.** The same case opens in the browser (WASM + OPFS), the Relate CLI, a custom `relate run redstring` extension (100/100 parity with the browser) and `relate serve --mcp`.
 
 Every number below links to the file that produced it.
 
@@ -122,7 +122,7 @@ relate run redstring extract --seed 800058B80 -d new_case.rl   # warehouse seed 
 relate run redstring exposure --min-convicted 2 --min-transfers 3 --stamp -d case.rl   # Convicted Exposure, see below
 ```
 
-`relate-extension/parity.check.ts` walks 25 seeds on each of 3 bundles in both the browser engine and the extension and asserts identical results (75/75).
+`relate-extension/parity.check.ts` walks 25 seeds on each of 4 data sets (IBM, ICIJ, PaySim and a small synthetic payments set with a status column) in both the browser engine and the extension and asserts identical results (100/100).
 Run on a copy of `mule_daily_case.rl`, `walk --seed MULE-V01` prints: `MULE-V01 → MULE-HUB1 → MULE-L2A → MULE-L3 → MULE-CASH`, stop `REACHED_CASHOUT_SINK`.
 
 **Convicted Exposure.** Known-bad accounts are the seed: an account labelled illicit, or judged `CONFIRMED_MULE` by an analyst.
@@ -345,7 +345,7 @@ Requirements: Python 3.9+, Node 22, and the Relate CLI v1.6.0 (on PATH, in `~/.l
 | All committed case files (26 checks over 8 artifacts; needs only Python and the Relate CLI) | `python3 scripts/verify_all.py` | None |
 | Evasion A/B, Auto-Walk, case bundles, Bridge Atlas | `cd web && npm ci && npm run check` | None |
 | Browser app locally | `cd web && npm ci && npm run dev` | None |
-| Extension parity (75/75) | `cd web && npx esbuild ../relate-extension/parity.check.ts --bundle --platform=node --format=esm --outfile=/tmp/rs-parity.mjs && node /tmp/rs-parity.mjs` | None |
+| Extension parity (100/100) | `cd web && npx esbuild ../relate-extension/parity.check.ts --bundle --platform=node --format=esm --outfile=/tmp/rs-parity.mjs && node /tmp/rs-parity.mjs` | None |
 | Agent sessions | see [`docs/mcp-session.md`](docs/mcp-session.md#reproduce) (needs Claude Code) | None |
 | Synthetic payments demo, CSV to `.rl` (88,777 accounts, 199,361 transfers; the browser's "Load Your Own CSV" builds the same graph) | `python3 scripts/make_demo_payments.py` then `python3 scripts/csv_to_rl.py data/demo/demo_payments.csv data/cases/demo_payments.rl` | None |
 | Case JSON to `.rl` and back | `python3 scripts/case_to_rl.py web/public/data/mule_case.json case.rl` / `python3 scripts/rl_to_case.py case.rl out.json` | None |

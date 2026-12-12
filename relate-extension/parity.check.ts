@@ -4,10 +4,11 @@
 //   --outfile=/tmp/rs-parity.mjs --log-level=warning && node /tmp/rs-parity.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, openAsBlob, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { initSync } from '../web/node_modules/@relate/relate-wasm/relate.js';
+import { guessMapping, readCsvHead } from '../web/src/csvImport';
 import { RedStringEngine } from '../web/src/relateEngine';
 
 initSync({ module: readFileSync('node_modules/@relate/relate-wasm/relate_bg.wasm') });
@@ -16,8 +17,17 @@ const relate = process.env.RELATE_BIN ?? `${process.env.HOME}/.local/bin/relate`
 const tmp = mkdtempSync(join(tmpdir(), 'rs-parity-'));
 let compared = 0;
 
-for (const f of ['mule', 'icij', 'paysim']) {
-  const json = `public/data/${f}_case.json`;
+// Payments with a status column and merchants that never pay out: a small synthetic set, loaded as a CSV and exported.
+const paymentsCsv = join(tmp, 'payments.csv');
+execFileSync('python3', ['../scripts/make_demo_payments.py', '--scale', '0.005', '--out', paymentsCsv]);
+await engine.initFresh();
+const csv = await openAsBlob(paymentsCsv);
+await engine.loadTransactionCsv(csv, guessMapping((await readCsvHead(csv)).header));
+const paymentsJson = join(tmp, 'payments_case.json');
+writeFileSync(paymentsJson, JSON.stringify(engine.exportCase('mule', {})));
+
+for (const f of ['mule', 'icij', 'paysim', 'payments']) {
+  const json = f === 'payments' ? paymentsJson : `public/data/${f}_case.json`;
   const b = JSON.parse(readFileSync(json, 'utf8'));
   await engine.initFresh();
   if (f === 'icij') engine.loadIcijBundle(b);
@@ -27,7 +37,12 @@ for (const f of ['mule', 'icij', 'paysim']) {
   const rl = join(tmp, `${f}.rl`);
   execFileSync('python3', ['../scripts/case_to_rl.py', json, rl]);
 
-  const ids: string[] = f === 'icij' ? b.nodes.map((n: { id: string }) => n.id) : b.transactions.map((t: { from_id: string }) => t.from_id);
+  const ids: string[] =
+    f === 'icij'
+      ? b.nodes.map((n: { id: string }) => n.id)
+      : f === 'payments'
+        ? b.accounts.filter((a: { is_laundering_ground_truth: boolean }) => a.is_laundering_ground_truth).map((a: { id: string }) => a.id)
+        : b.transactions.map((t: { from_id: string }) => t.from_id);
   const seeds = [...new Set([...(f === 'mule' ? ['MULE-V01', 'CYCLE-A', 'MULE-L2A'] : []), ...ids])].slice(0, 25);
   for (const seed of seeds) {
     const w = engine.runGraphWalk(seed, 5);

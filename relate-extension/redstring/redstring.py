@@ -120,8 +120,21 @@ import time
 from datetime import datetime, timezone
 
 WALK_SENT_CYPHER = """MATCH (a {id: $cur})-[t:SENT]->(b)
-RETURN b.id AS id, t.amount AS amount, t.currency AS cur, t.ts AS ts, t.ts_str AS ts_str, t.payment_format AS fmt
+RETURN b.id AS id, t.amount AS amount, t.currency AS cur, t.ts AS ts, t.ts_str AS ts_str, t.payment_format AS fmt, t.status AS status
 ORDER BY ts LIMIT 300"""
+
+# A transfer moved money unless its status says otherwise; data without a status column counts as moved.
+MOVED_STATUSES = ["success", "succeeded", "completed"]
+# How long after a transfer the receiver must send money on for "money moves on".
+ONWARD_WINDOW_SEC = 86400
+
+WALK_ONWARD_CYPHER = """UNWIND $pairs AS p
+MATCH (b {id: p.id})
+RETURN p.id AS id, p.ts AS ts, COUNT {
+  MATCH (b)-[o:SENT]->(x) WHERE x <> b
+    AND (o.status IS NULL OR toLower(o.status) IN $moved)
+    AND (p.ts IS NULL OR (o.ts >= p.ts AND o.ts - p.ts <= $window))
+} > 0 AS onward"""
 
 WALK_BRIDGE_CYPHER = """MATCH (a {id: $cur})-[:USED_DEVICE|LOGGED_IN_FROM]->(x)<-[:USED_DEVICE|LOGGED_IN_FROM]-(b)
 WHERE b.id <> a.id
@@ -170,6 +183,14 @@ def num(v):
         return 0
 
 
+def moved_money(status):
+    return status is None or str(status).lower() in MOVED_STATUSES
+
+
+def onward_key(id_, ts):
+    return (str(id_), None if ts is None else num(ts))
+
+
 def fmt_amt(v):
     return f"${js_round(v):,}"
 
@@ -197,6 +218,12 @@ class Walker:
 
     def transaction_hop(self, current, visited, max_degree, t_in, amt_in, can_close_cycle):
         sent = self.q("Walk: Outgoing :SENT", WALK_SENT_CYPHER, {"cur": current})
+        pairs = list(dict.fromkeys(onward_key(e["id"], e.get("ts")) for e in sent if moved_money(e.get("status"))))
+        onward = set()
+        if pairs:
+            rows = self.q("Walk: Money Moves On", WALK_ONWARD_CYPHER,
+                          {"pairs": [{"id": i, "ts": t} for i, t in pairs], "moved": MOVED_STATUSES, "window": ONWARD_WINDOW_SEC})
+            onward = {onward_key(r["id"], r.get("ts")) for r in rows if r.get("onward") is True}
         bridges = [b for b in self.q("Walk: Red-String Bridges", WALK_BRIDGE_CYPHER, {"cur": current})
                    if str(b["id"]) != current]
         ids = list(dict.fromkeys(str(r["id"]) for r in sent + bridges))
@@ -236,6 +263,15 @@ class Walker:
                 c["skippedReason"] = "Backward in time"
             fmt = str(e.get("fmt") or "")
             c["sink"] = f"received a {fmt} transfer" if fmt in CASHOUT_FORMATS else None
+            # Money that keeps moving is the trail; a cash-out ends it on purpose and scores the same.
+            if c["sink"]:
+                c["score"] += 25
+                c["reasons"].append(f"+25 cash-out ({fmt})")
+            elif onward_key(id_, ts) in onward:
+                c["score"] += 25
+                c["reasons"].append("+25 money moves on within 24h" if timed else "+25 money moves on")
+            if not moved_money(e.get("status")):
+                c["skippedReason"] = f"{e.get('status')} transfer: no money moved"
             prev = best.get(id_)
             if not prev or score_key(c) < score_key(prev) or (prev.get("skippedReason") and not c.get("skippedReason")):
                 best[id_] = c
