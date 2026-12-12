@@ -915,12 +915,13 @@ RETURN removed`,
     const run = this.run(
       'Freeze Blast Radius (1..3 hops)',
       `MATCH (target${this.L} {id: $tid})
-OPTIONAL MATCH (target)-[${this.flow}]->{1,3}(downstream) WHERE NOT downstream:Judgment AND downstream <> target
+OPTIONAL MATCH (target)(()-[f${this.flow}]->() WHERE f.status IS NULL OR toLower(f.status) IN $moved){1,3}(downstream)
+  WHERE NOT downstream:Judgment AND downstream <> target
 WITH target, collect(DISTINCT downstream.id) AS cut_off
-OPTIONAL MATCH (target)-[t${this.flow}]-(other) WHERE NOT other:Judgment
+OPTIONAL MATCH (target)-[t${this.flow}]-(other) WHERE NOT other:Judgment AND (t.status IS NULL OR toLower(t.status) IN $moved)
 RETURN size(cut_off) AS downstream_accounts, cut_off, count(t) AS direct_transfers_cut,
        round(coalesce(sum(t.amount), 0), 2) AS volume_halted`,
-      { tid },
+      { tid, moved: MOVED_STATUSES },
     );
     const row = run.rows[0] ?? {};
     return {
@@ -1182,12 +1183,22 @@ RETURN a.id AS a_id, labels(a)[0] AS a_type, coalesce(a.holder_name, a.name, a.i
     return run.rows.map((r) => String(r.id));
   }
 
+  /** Every relationship type except the audit link [:DECIDED], as `A|B` for a typed pattern. */
+  private pathTypes(): string {
+    const types = this.run('Relationship Types', 'CALL db.relationshipTypes() YIELD relationshipType RETURN collect(relationshipType) AS t')
+      .rows[0]?.t as unknown[] | undefined;
+    return (types ?? []).map(String).filter((t) => t !== 'DECIDED').map((t) => ident(t, '')).filter(Boolean).join('|') || 'SENT';
+  }
+
   /** Undirected bounded shortest path, ignoring (:Judgment) audit nodes. */
   shortestPath(from: string, to: string): { run: QueryRun; ids: string[] } {
     const run = this.run(
       'Find Connection (Shortest Path)',
-      `MATCH p = SHORTEST 1 (a${this.L} {id: $from})-[*1..6]-(b${this.L} {id: $to})
-WHERE NONE(n IN nodes(p) WHERE n:Judgment)
+      // Judgments hang off the graph by [:DECIDED] only, so leaving that type out keeps them off the path. Binding both ends
+      // first, then a typed search, is what keeps this fast: a node filter on the path or a label list on the ends made the
+      // search explore the whole 88k-account graph and never return.
+      `MATCH (a${this.L} {id: $from}), (b${this.L} {id: $to})
+MATCH p = SHORTEST 1 (a)-[:${this.pathTypes()}]-{1,6}(b)
 RETURN [n IN nodes(p) | n.id] AS ids, length(p) AS hops`,
       { from, to },
     );
@@ -1629,7 +1640,7 @@ WITH DISTINCT a
 CREATE (j:Judgment {id: 'WALK-' + a.id, actor: 'graph-walking-cursor', status: 'WALK_RECORDED', hops: $hops,
   note: $summary, cites: $path, created_at: $now})-[:DECIDED]->(a)
 RETURN j.id AS judgment_id, j.actor AS actor, j.status AS status, j.hops AS hops, a.id AS seed_id`,
-      { seed: walk.seedId, hops: walk.steps.length, summary: walk.summary, path: walk.visitedIds, now: new Date().toISOString() },
+      { seed: walk.seedId, hops: walk.steps.length, summary: walk.summary, path: [walk.seedId, ...walk.steps.flatMap((s) => (s.chosen ? [s.chosen.toId] : []))], now: new Date().toISOString() },
     );
     if (run.error) throw new Error(run.error);
     return run;

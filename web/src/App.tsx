@@ -177,6 +177,8 @@ const initialDataset = (): DatasetKey => {
 const nameCandidates = (items: Array<{ id: string; name: string }>, twins?: boolean) =>
   items.length <= NAME_CANDIDATE_LIMIT ? computeNameCandidates(items, twins) : [];
 
+const AUTO_RISK_MAX_NODES = 20000;
+
 const walkedHops = (w: WalkResult): number => w.steps.filter((s) => s.chosen).length;
 
 /** Ordered board ids for the first `hops` hops, with the shared device / IP of each bridge leg in between. */
@@ -727,6 +729,11 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
         }));
         context = res.rows.slice(0, 10).flatMap((r) => r.convictedIds.slice(0, 3));
       } else if (mode === 'risk') {
+        // ponytail: Auto Risk scores every account in one pass; past this size it runs for many minutes and blocks the tab.
+        if ((loadStats?.nodes ?? 0) > AUTO_RISK_MAX_NODES)
+          throw new Error(
+            `Auto Risk scores every account at once, so it is limited to ${AUTO_RISK_MAX_NODES.toLocaleString('en-US')} accounts; this graph has ${loadStats!.nodes.toLocaleString('en-US')}. Use Exposure, Pass-Through, Hubs or Cycles here.`,
+          );
         const res = await engine.computeAutoRiskScores();
         setRiskRows(res.rows);
         record(res.run);
@@ -1543,6 +1550,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                     )}
                   </div>
 
+                  {finderMode === 'exposure' && exposureNote && <div className="callout">{exposureNote}</div>}
                   {patternRows !== null && (
                     <>
                       <div className="result-head">
@@ -1583,7 +1591,6 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                           ))}
                         </div>
                       )}
-                      {finderMode === 'exposure' && exposureNote && <div className="callout">{exposureNote}</div>}
                       {meta?.labelled && finderMode !== 'exposure' && patternRows.length > 0 && (
                         <p className="note">
                           Check against dataset labels (never used to search):{' '}
@@ -1613,7 +1620,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                   <div className="section-label">Source</div>
                   <p className="note">
                     {dataset === 'custom'
-                      ? `${csvSource?.name === PAYMENTS_CSV ? 'Synthetic payments from scripts/make_demo_payments.py (seed 7, made-up ids), parsed in this tab.' : `${csvSource?.name}: parsed in this tab, 0 network bytes.`}${csvSource?.skipped ? ` ${csvSource.skipped} unusable rows skipped.` : ''}`
+                      ? `${csvSource?.name === PAYMENTS_CSV ? 'Synthetic payments from scripts/make_demo_payments.py (seed 7, made-up ids), parsed in this tab.' : `${csvSource?.name}: parsed in this tab, 0 network bytes.`}${csvSource?.skipped ? ` ${csvSource.skipped.toLocaleString('en-US')} rows skipped (self-transfers or rows without both ids).` : ''}`
                       : dataset === 'case'
                         ? `${caseSource?.name}: ${caseMeta?.title ?? 'case bundle'}. Parsed in this tab, 0 network bytes.`
                         : caseMeta?.synthetic_infra_note ?? caseMeta?.source ?? caseMeta?.title}
@@ -2194,9 +2201,11 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                     <div className="section-label">Walk Summary</div>
                     <p className="prose walk-summary">{walk.summary}</p>
                   </div>
+                  {walkTotal > 0 && (
                   <button className="btn btn-block" onClick={handleStampWalk}>
                     Stamp Walk as (:Judgment)
                   </button>
+                  )}
                   {walkNote && <div className="callout forest">{walkNote}</div>}
                 </section>
               )}
