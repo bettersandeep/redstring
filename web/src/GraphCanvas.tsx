@@ -12,6 +12,8 @@ interface Props {
   /** Graph-walking cursor overlay: ordered walked node ids so far, plus the branches inspected at the head. */
   walkPath?: string[];
   walkAlts?: string[];
+  /** Time of the transfer each money hop followed, keyed `from\u0000to`: only that edge of a parallel bundle is drawn as the walk. */
+  walkLegTs?: Record<string, number>;
   /** Drawn over the board's top-left corner (scripted-demo captions). */
   overlay?: React.ReactNode;
 }
@@ -125,7 +127,7 @@ function frame(cy: Core, eles: cytoscape.Collection, inset: { top: number; botto
   else cy.viewport({ zoom, pan });
 }
 
-export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelectNode, showTimelapse, emptyText, walkPath, walkAlts, overlay }) => {
+export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelectNode, showTimelapse, emptyText, walkPath, walkAlts, walkLegTs, overlay }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cyRef = useRef<Core | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
@@ -417,7 +419,7 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
   }, [currentTs, edges]);
 
   // Walk overlay is applied in place, like the timelapse: stepping never relayouts the board.
-  const walkKey = `${(walkPath ?? []).join('\u0000')}|${(walkAlts ?? []).join('\u0000')}`;
+  const walkKey = `${(walkPath ?? []).join('\u0000')}|${(walkAlts ?? []).join('\u0000')}|${JSON.stringify(walkLegTs ?? {})}`;
   useEffect(() => {
     const cy = cyRef.current;
     if (!cy) return;
@@ -436,7 +438,10 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
       });
       for (let i = 1; i < path.length; i++) {
         const [u, v] = [path[i - 1], path[i]];
-        const fwd = cy.edges().filter((e) => e.data('source') === u && e.data('target') === v);
+        const pair = cy.edges().filter((e) => e.data('source') === u && e.data('target') === v);
+        const ts = walkLegTs?.[`${u}\u0000${v}`];
+        const followed = ts === undefined ? pair.slice(0, 0) : pair.filter((e) => e.data('ts') === ts).slice(0, 1);
+        const fwd = followed.length ? followed : pair;
         // Bridge legs (account -> device <- account) run against the walk direction.
         (fwd.length ? fwd : cy.edges().filter((e) => e.data('source') === v && e.data('target') === u)).addClass('walk-edge');
       }
