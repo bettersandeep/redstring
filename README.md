@@ -4,30 +4,60 @@
 
 # RedString: Mule Ring Investigator
 
-**The whole ICIJ Offshore Leaks database in one Relate file, a live AI agent that investigates it with you, and a case file both of you can sign.**
+**Police hand a bank a list of reported mule accounts. RedString finds the rest of the ring, in the browser, on Relate. No server, and no case data sent to a cloud API.**
 
 [![CI](https://github.com/bettersandeep/redstring/actions/workflows/ci.yml/badge.svg)](https://github.com/bettersandeep/redstring/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE)
 
-**Try it now:** [redstring-liart.vercel.app](https://redstring-liart.vercel.app) and click **Real data: join two islands**.
-No login, no server, no cloud API keys: Relate WASM, local ONNX embeddings, and the **Agent** tab (local Ollama / LM Studio / self-hosted vLLM) keep every byte of case PII on your machine.
+**Try it now:** [redstring-liart.vercel.app](https://redstring-liart.vercel.app), then click **Who paid the reported accounts** or **Why flat rules miss it**.
+No login, no server, no API key: Relate WASM, local ONNX embeddings, and a local or self-hosted model in the **Agent** tab keep every byte of case data on your machine.
 
-![QUANTOCK LIMITED in the Panama Papers and the Pandora Papers: two unlinked islands, one [:SAME_AS] edge, connected in 1 hop](docs/hero.gif)
+![199,361 synthetic payments in Relate WASM: Convicted Exposure stamps 2,777 accounts that dealt with reported members as SUSPECTED; the top one dealt with 182](docs/payments-exposure.png)
 
-*Recorded on the live app (the Real data guided case). Real ICIJ records; a bridge is a lead with evidence, not a proven identity.*
+*Recorded on the live app. Synthetic payments from `scripts/make_demo_payments.py` (made-up ids). The CLI on `data/cases/demo_payments.rl` returns the same 2,777.*
 
 RedString is a financial-crime investigation desk built on [Relate](https://relatedb.ai/) (Neo4j's embedded graph database, v1.6.0).
-An analyst walks and merges a money or ownership network in Cypher and stamps judgments into one Relate case file.
-An AI agent works on that same file, in the browser tab or over Relate's MCP server, reads the analyst's judgments, disagrees where the evidence is thin, and stamps its own.
+An analyst starts from reported accounts, follows the money in Cypher, and stamps judgments into one Relate case file.
+An AI agent works on that same file, in the browser tab or over Relate's MCP server, reads the analyst's judgments, disagrees where the evidence is thin, and stamps its own, citing the node ids it used.
 
 Built for the [Relate by Neo4j Hackathon ("Context, Connected")](https://relate.devpost.com/).
 
+## For judges: what to try, and where each criterion is met
+
+**In the browser, 3 minutes, nothing to install** ([live app](https://redstring-liart.vercel.app)):
+
+1. **Who paid the reported accounts.** 199,361 transfers load into Relate in the tab (about 8 s). Convicted Exposure lists who dealt with 2 or more reported members, then stamps all 2,777 as `SUSPECTED` judgments that cite the reported ids.
+2. **Why flat rules miss it.** Two attacks (split the transfer, wait 45 minutes) beat the flat bank rules on a planted ring; the graph checks still catch it, and Auto-Walk follows the money hop by hop to the cash-out.
+3. **The agent.** Agent tab: connect a local model (setup below), or pick **Open Real Agent Session (Claude over MCP)** in the dataset menu to see a recorded run where the agent disputes the analyst's merge, citing 11 nodes.
+4. **Real data.** **Real data: join two islands** joins one company filed in the Panama Papers and the Pandora Papers, in a graph of 2,016,521 ICIJ nodes.
+
+**On the command line, same file, same answer** (Relate CLI 1.6.0, Python 3.9+):
+
+```bash
+git clone https://github.com/bettersandeep/redstring && cd redstring
+relate extension install redstring --from relate-extension/redstring
+cp -R data/cases/demo_payments.rl /tmp/pay.rl     # --stamp writes, so work on a copy
+relate run redstring exposure --min-convicted 2 --min-transfers 3 --stamp -d /tmp/pay.rl   # stamped 2777
+relate run redstring walk --seed vpa:f548ed6001f02017 -d /tmp/pay.rl
+relate serve --database /tmp/pay.rl --mcp stdio   # the same file for any MCP agent
+python3 scripts/verify_all.py                     # 26 checks over every committed case file
+```
+
+| Criterion | Where to see it |
+|---|---|
+| **Relate and connected context** | One `.rl` file opened by four Relate surfaces: WASM in the browser, the CLI, a `relate run redstring` extension, and `relate serve --mcp`. The finders are multi-hop Cypher (pass-through chains, quantified path patterns, forward-in-time walks). Judgments and `[:SAME_AS]` merges are graph nodes and edges, so human and agent share one memory. The Exposure Cypher is the same in the browser, the extension and the agent skill, and `web/src/exposure.check.ts` fails if the copies drift. |
+| **Functionality and completeness** | Load your own CSV of any size, search (full-text, fuzzy, vector), five pattern finders, Auto-Walk, freeze impact, reversible merges, Export Case / Open Case, SAR export, a local agent with the three MCP tools, and the same rules in the CLI extension (parity 100/100). |
+| **Usefulness** | For a fraud or AML analyst at a bank or fintech. Reported accounts arrive as a list; the ring is in the links between them. Case data is PII and SAR material, so the agent runs on a local or self-hosted model and nothing leaves the machine. |
+| **Creativity** | Judgments as cited graph memory that a human and an agent both write and dispute. An Evasion Lab that attacks your own rules with real Cypher writes. A graph database and an agent loop that run entirely in a browser tab. |
+| **Documentation and reproducibility** | [Reproduce](#reproduce) lists one command per artifact; CI runs the build, the checks and `verify_all.py`. Datasets are labelled real or simulated in [Data provenance](#data-provenance), and [Honest limits](#honest-limits) says what did not work. |
+
 ## The story
 
-1. **Real data at full scale.** All 2,016,521 nodes of ICIJ Offshore Leaks fit in one 160 MB Relate file. RedString finds 749 strong spelling bridges between networks that ICIJ never linked; a hand check of 50 found 46 likely the same party and 0 different.
-2. **Human and agent on one case file.** Claude gets the same three tools as the Relate MCP server, runs Cypher on the case, cites node ids for every claim, and stamps a `(:Judgment)` next to the analyst's. In a recorded session it disputed the analyst's merge.
-3. **Why a graph.** A launderer who splits, delays and adds hops beats flat bank rules; the multi-hop graph checks still catch the ring, and graph expansion from a seed reaches 98.2% recall.
-4. **One file, every Relate surface.** The same case opens in the browser (WASM + OPFS), the Relate CLI, a custom `relate run redstring` extension (100/100 parity with the browser) and `relate serve --mcp`.
+- **Reported accounts to the rest of the ring.** Convicted Exposure, Auto-Walk and the pattern finders turn a list of reported accounts into the accounts that moved their money.
+- **Why a graph.** A launderer who splits, delays and adds hops beats flat bank rules; the multi-hop graph checks still catch the ring, and graph expansion from a seed reaches 98.2% recall at the same review budget (86.8% for random picks).
+- **Human and agent on one case file.** The agent gets the same three tools as the Relate MCP server, runs Cypher on the case, cites node ids for every claim, and stamps a `(:Judgment)` next to the analyst's. In a recorded session it disputed the analyst's merge.
+- **One file, every Relate surface.** The same case opens in the browser (WASM + OPFS), the Relate CLI, the `relate run redstring` extension (100/100 parity with the browser) and `relate serve --mcp`.
+- **Proof of scale on real data.** All 2,016,521 nodes of ICIJ Offshore Leaks fit in one 160 MB Relate file. RedString finds 749 strong spelling bridges between networks that ICIJ never linked; a hand check of 50 found 46 likely the same party and 0 different.
 
 Every number below links to the file that produced it.
 
