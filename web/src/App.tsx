@@ -17,6 +17,7 @@ import SemanticSearch from './SemanticSearch';
 import type { SemanticBundle, SemanticHit } from './semantic';
 import {
   computeNameCandidates,
+  NAME_CANDIDATE_LIMIT,
   isAgentActor,
   type AccountRiskRow,
   type CaseJudgment,
@@ -172,6 +173,10 @@ const initialDataset = (): DatasetKey => {
 };
 
 /** Hops that actually moved the cursor; only the final step can have no chosen edge. */
+/** Name-pair search compares every pair, so it is skipped above NAME_CANDIDATE_LIMIT names (as for a loaded CSV). */
+const nameCandidates = (items: Array<{ id: string; name: string }>, twins?: boolean) =>
+  items.length <= NAME_CANDIDATE_LIMIT ? computeNameCandidates(items, twins) : [];
+
 const walkedHops = (w: WalkResult): number => w.steps.filter((s) => s.chosen).length;
 
 /** Ordered board ids for the first `hops` hops, with the shared device / IP of each bridge leg in between. */
@@ -463,9 +468,9 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
           ? // The Bridge Atlas lists the full-graph bridges, not fuzzy pairs found inside the capped bundle.
             atlas.map((b) => ({ id: `${b.a}|${b.b}`, aId: b.a, aName: b.a_name, bId: b.b, bName: b.b_name, reason: b.reason, merged: false }))
           : kind === 'icij'
-          ? computeNameCandidates((bundle.nodes as any[]).filter((n) => n.label === 'Officer' || n.label === 'Entity').map((n) => ({ id: n.id, name: n.name })))
+          ? nameCandidates((bundle.nodes as any[]).filter((n) => n.label === 'Officer' || n.label === 'Entity').map((n) => ({ id: n.id, name: n.name })))
           : // Simulated holder names collide by chance, so identical twins are never merge candidates here.
-            computeNameCandidates((bundle.accounts as any[]).map((a) => ({ id: a.id, name: a.holder_name })), false);
+            nameCandidates((bundle.accounts as any[]).map((a) => ({ id: a.id, name: a.holder_name })), false);
     }
     await engine.ensureIndexes();
     setAccountKinds(await engine.accountKinds());

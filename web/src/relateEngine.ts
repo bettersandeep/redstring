@@ -516,6 +516,15 @@ export class RedStringEngine {
   /** Load a bundle as one transaction, so a reload never finds a half-imported store. */
   importBundle(kind: 'mule' | 'icij', bundle: any): { loadMs: number; nodes: number; edges: number } {
     if (!this.db) throw new Error('RelateDB not initialized');
+    // Id indexes first, on the empty store: each judgment looks its target up by id, and a scan per judgment
+    // made a 2,777-stamp case take a minute to open.
+    const labels =
+      kind === 'icij'
+        ? Array.from(new Set(((bundle.nodes ?? []) as Array<{ label?: unknown }>).map((n) => ident(n.label, 'Node'))))
+        : ['Account', 'Device', 'IPSubnet'];
+    const all = Array.from(new Set([...labels, 'Judgment']));
+    for (const l of all) this.mustExecute(`CREATE INDEX ${l.toLowerCase()}_id IF NOT EXISTS FOR (n:${l}) ON (n.id)`, {});
+    this.L = `:${all.join('|')}`;
     this.db.begin();
     try {
       const stats = kind === 'icij' ? this.loadIcijBundle(bundle) : this.loadMuleBundle(bundle);

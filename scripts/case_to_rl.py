@@ -77,17 +77,22 @@ def create_edges(rtype: str, rows: list, src_label: str = "", dst_label: str = "
             f"CREATE (a)-[e:{ident(rtype)}]->(b) SET e = r.p" for c in _chunks(rows)]
 
 
-def judgment_statement(j: dict, extra=None) -> str:
+def judgment_statement(j: dict, extra=None, labels: str = "") -> str:
+    """labels: ':A|B' so the target lookup uses the id indexes; empty scans every node."""
     props = {k: v for k, v in j.items() if k != "target_id" and v is not None}
     props.update(extra or {})
-    return (f"MATCH (t {{id: {lit(j['target_id'])}}}) WHERE NOT t:Judgment AND NOT t:CaseMeta "
+    return (f"MATCH (t{labels} {{id: {lit(j['target_id'])}}}) WHERE NOT t:Judgment AND NOT t:CaseMeta "
             f"CREATE (j:Judgment) SET j = {lit(props)} CREATE (j)-[:DECIDED]->(t)")
 
 
 def statements(bundle: dict) -> list:
     """Cypher statements (no parameters) that build the case graph."""
     kind = bundle_kind(bundle)
-    out = []
+    # Id indexes first, on the empty store: each judgment then finds its target by index, not by a scan.
+    node_labels = (["Account", "Device", "IPSubnet"] if kind == "mule"
+                   else sorted({ident(n.get("label") or "Node") for n in bundle.get("nodes", [])}))
+    labels = ":" + "|".join(node_labels) if node_labels else ""
+    out = [f"CREATE INDEX {l.lower()}_id IF NOT EXISTS FOR (n:{l}) ON (n.id)" for l in node_labels + ["Judgment"]]
     if kind == "mule":
         accounts = []
         for a in bundle.get("accounts", []):
@@ -127,9 +132,9 @@ def statements(bundle: dict) -> list:
     for aid in (bundle.get("proactive_scan") or {}).get("flagged_accounts", []):
         out.append(judgment_statement(
             {"id": f"JDG-{aid}", "actor": "daily-mule-watchdog", "status": "FLAGGED_FOR_TRIAGE", "target_id": aid},
-            {"derived_from": "proactive_scan"}))
+            {"derived_from": "proactive_scan"}, labels))
     for j in bundle.get("judgments", []):
-        out.append(judgment_statement(j))
+        out.append(judgment_statement(j, labels=labels))
     return out
 
 

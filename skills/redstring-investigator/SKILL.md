@@ -63,7 +63,9 @@ Put the Cypher you ran next to the claim it supports, or in an appendix.
 ## Start of every session
 
 1. `get_schema`.
-2. Read all judgments: `MATCH (j:Judgment)-[:DECIDED]->(t) RETURN j.id, j.actor, j.status, j.note, j.cites, t.id ORDER BY j.created_at`.
+2. Count judgments by author: `MATCH (j:Judgment) RETURN j.actor, j.status, count(*) AS n ORDER BY n DESC`.
+   Then read the ones written by people and agents: `MATCH (j:Judgment)-[:DECIDED]->(t) WHERE NOT j.actor STARTS WITH 'rule:' RETURN j.id, j.actor, j.status, j.note, j.cites, t.id ORDER BY j.created_at LIMIT 200`.
+   Rule stamps (actor `rule:...`, for example one per Convicted Exposure suspect) can number thousands: read them with an `ORDER BY` and a `LIMIT`, never all at once.
 3. Read all merges: `MATCH (a)-[r:SAME_AS]->(b) RETURN a.id, b.id, properties(r)`.
 4. Treat analyst judgments as the analyst's view, not as proof. Check them against the graph and say where you agree or disagree.
 
