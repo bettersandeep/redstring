@@ -39,6 +39,11 @@ assert.ok(!path(guarded).includes('MULE-L3'), 'never walks through a whitelisted
 
 const stamp = engine.stampWalkJudgment(ring);
 assert.equal(stamp.rows[0].judgment_id, 'WALK-MULE-V01');
+assert.deepEqual(
+  engine.run('c', `MATCH (j:Judgment {id: 'WALK-MULE-V01'}) RETURN j.cites AS c`).rows[0].c,
+  path(ring),
+  'the stamp cites the whole walked path, the cash-out included',
+);
 engine.stampWalkJudgment(ring);
 assert.equal(engine.run('n', `MATCH (j:Judgment {id: 'WALK-MULE-V01'})-[:DECIDED]->(a {id: 'MULE-V01'}) RETURN count(j) AS n`).rows[0].n, 1, 're-stamp replaces');
 
