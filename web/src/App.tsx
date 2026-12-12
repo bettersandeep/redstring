@@ -2498,14 +2498,14 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
               </li>
               <li>
                 <span>
-                  <strong>Find a start.</strong> Search a name or ID (fuzzy), set thresholds in the <em>Pattern Finder</em>, or describe
-                  what you look for in <em>Semantic Search</em>.
+                  <strong>Find a start.</strong> Search a name or ID, set thresholds in the <em>Pattern Finder</em> (<em>Exposure</em> lists
+                  who dealt with reported accounts), or use <em>Semantic Search</em>.
                 </span>
               </li>
               <li>
                 <span>
-                  <strong>Click a node.</strong> <em>Auto-Walk</em> follows the money one edge at a time. <em>Freeze / Cut Node</em> shows what
-                  stops downstream.
+                  <strong>Click a node.</strong> <em>Auto-Walk</em> follows money that moves on and skips failed transfers.{' '}
+                  <em>Freeze / Cut Node</em> shows what stops downstream.
                 </span>
               </li>
               <li>
