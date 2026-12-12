@@ -40,7 +40,9 @@ Keep the final answer under 180 words of plain text, no Markdown and no tags: fi
 
 export type { AgentEngine };
 
-export const SYSTEM = `${skill.replace(/^---[\s\S]*?---\s*/, '')}\n\n${BROWSER_NOTE}`;
+// Ollama loads a model with a 4,096-token context by default, and drops the analyst's question when the prompt is longer.
+// The browser agent leaves out the Convicted exposure procedure (the Exposure tab runs it), which keeps the prompt inside that budget.
+export const SYSTEM = `${skill.replace(/^---[\s\S]*?---\s*/, '').replace(/## Convicted exposure\n[\s\S]*?(?=\n## )/, '')}\n\n${BROWSER_NOTE}`;
 
 const TOOLS = [
   {

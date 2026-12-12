@@ -5,6 +5,7 @@ import { initSync } from '@relate/relate-wasm';
 import { RedStringEngine, isAgentActor } from './relateEngine';
 import { runTool, type AgentEngine } from './agentTools';
 import skill from './generated/skill';
+import { SYSTEM } from './agent';
 
 assert.equal(skill, readFileSync('../skills/redstring-investigator/SKILL.md', 'utf8'), 'src/generated/skill.ts is stale: run npm run gen:skill');
 
@@ -58,4 +59,7 @@ RETURN j.id, j.cites`,
 assert.equal(stamp.isError, false, stamp.content);
 const js = engine.judgments('10076801').filter((j) => isAgentActor(j.actor));
 assert.equal(js.length, 1, 'the agent judgment is visible to the app');
+// Ollama's default context is 4,096 tokens; a longer prompt pushes the analyst's question out (about 4 characters a token).
+assert.ok(!SYSTEM.includes('## Convicted exposure') && SYSTEM.includes('## Stamp a judgment'), 'browser prompt drops only the exposure section');
+assert.ok(SYSTEM.length < 9000, `browser prompt is ${SYSTEM.length} characters; keep it under 9,000 so the question fits a 4,096-token context`);
 console.log(`agent tools OK: schema ${s.nodes.length} labels, read ${read.rows} rows, ${read.ids.length} on board, stamp ${js[0].id}`);
