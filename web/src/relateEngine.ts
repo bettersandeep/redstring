@@ -202,6 +202,7 @@ export interface HopExploreOptions {
   onlyCompleted?: boolean;
   hideGateways?: boolean;
   maxNodesPerHop?: number;
+  currency?: string;
 }
 
 export interface HopLayerSummary {
@@ -405,7 +406,29 @@ const STOP_TEXT: Record<string, string> = {
   MAX_HOPS_REACHED: 'the hop budget is used up',
 };
 
-const fmtAmt = (v: number): string => `$${Math.round(v).toLocaleString('en-US')}`;
+const CURRENCY_SYMBOLS: Record<string, string> = {
+  INR: '₹',
+  USD: '$',
+  EUR: '€',
+  GBP: '£',
+  JPY: '¥',
+  AED: 'AED ',
+  SGD: 'S$',
+};
+
+/** Format a transfer amount with the dataset's or user's chosen currency (or plain number when blank). */
+export function formatAmount(value: number, currency?: string | null): string {
+  const rounded = Math.round(value);
+  const code = (currency ?? '').trim().toUpperCase();
+  if (!code || code === 'NONE') {
+    return rounded.toLocaleString('en-US');
+  }
+  const locale = code === 'INR' ? 'en-IN' : 'en-US';
+  const sym = CURRENCY_SYMBOLS[code];
+  return sym ? `${sym}${rounded.toLocaleString(locale)}` : `${rounded.toLocaleString(locale)} ${code}`;
+}
+
+const fmtAmt = (v: number, currency?: string | null): string => formatAmount(v, currency);
 const fmtDwell = (sec: number): string => (sec < 3600 ? `${Math.round(sec / 60)}m` : `${(sec / 3600).toFixed(1)}h`);
 
 /** Highest score first; ties go to the earliest transfer, then the id. */
@@ -802,6 +825,7 @@ RETURN merges, feedback, frozen,
   async loadTransactionCsv(
     file: Blob,
     mapping: ColumnMapping,
+    defaultCurrency = '',
   ): Promise<{ loadMs: number; nodes: number; edges: number; skipped: number; errors: string[]; holders: Array<{ id: string; name: string }> }> {
     if (!this.db) throw new Error('RelateDB not initialized');
     const t0 = performance.now();
@@ -896,7 +920,7 @@ RETURN merges, feedback, frozen,
             to_id: r.to_id,
             amount: r.amount,
             ts: r.ts,
-            currency: r.currency ?? 'USD',
+            currency: r.currency || defaultCurrency || null,
             payment_format: r.payment_format ?? 'Unknown',
             status: r.status ?? null,
           })),
@@ -1733,6 +1757,15 @@ RETURN COUNT { (a)-[o:SENT]->() WHERE o.status IS NULL OR toLower(o.status) IN $
     return { cleared, stamped: run.rows.reduce((sum, r) => sum + num(r.stamped), 0), runs: [run] };
   }
 
+  /** Detect the most common transfer currency in the loaded store (empty string if none). */
+  detectCurrency(): string {
+    const r = this.runRead(
+      'Detect Currency',
+      'MATCH ()-[t:SENT]->() WHERE t.currency IS NOT NULL AND t.currency <> "" RETURN t.currency AS c, count(*) AS n ORDER BY n DESC LIMIT 1',
+    );
+    return r.rows[0]?.c ? String(r.rows[0].c).trim().toUpperCase() : '';
+  }
+
   /**
    * Explore 1, 2, or 3 hops from a seed account with plain-English hop summaries,
    * amount/status/hub filters, and shared Device/Location links.
@@ -1810,7 +1843,7 @@ LIMIT $limit`;
       const line =
         nextFrontier.length === 0
           ? `Hop ${h}: no additional accounts matched the active filters.`
-          : `Hop ${h}: ${nextFrontier.length} account${nextFrontier.length === 1 ? '' : 's'}${flagPhrase} ${dirPhrase} across ${layerTransfers.toLocaleString('en-US')} transfer${layerTransfers === 1 ? '' : 's'} totaling ${fmtAmt(layerAmount)}.`;
+          : `Hop ${h}: ${nextFrontier.length} account${nextFrontier.length === 1 ? '' : 's'}${flagPhrase} ${dirPhrase} across ${layerTransfers.toLocaleString('en-US')} transfer${layerTransfers === 1 ? '' : 's'} totaling ${fmtAmt(layerAmount, opts.currency)}.`;
 
       layers.push({
         hop: h,

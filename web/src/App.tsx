@@ -18,6 +18,7 @@ import SemanticSearch from './SemanticSearch';
 import type { SemanticBundle, SemanticHit } from './semantic';
 import {
   computeNameCandidates,
+  formatAmount,
   NAME_CANDIDATE_LIMIT,
   isAgentActor,
   type AccountRiskRow,
@@ -65,6 +66,7 @@ interface CsvSource {
   file: File;
   mapping: ColumnMapping;
   skipped: number;
+  currency?: string;
 }
 
 interface CsvModal {
@@ -72,8 +74,19 @@ interface CsvModal {
   file: File | null;
   csv: CsvPreview | null;
   mapping: ColumnMapping;
+  currency: string;
   error: string | null;
 }
+
+const CURRENCY_OPTIONS: Array<[code: string, label: string]> = [
+  ['', 'Plain (no symbol)'],
+  ['INR', 'INR (₹)'],
+  ['USD', 'USD ($)'],
+  ['EUR', 'EUR (€)'],
+  ['GBP', 'GBP (£)'],
+  ['AED', 'AED'],
+  ['SGD', 'SGD (S$)'],
+];
 
 const DATASETS: Array<{ key: Exclude<DatasetKey, 'custom' | 'case'>; label: string; file: string; rl: string; labelled: boolean }> = [
   { key: 'ibm', label: 'IBM AMLworld (Banks)', file: 'mule_case.json', rl: 'mule_daily_case.rl', labelled: true },
@@ -319,6 +332,8 @@ export function App() {
   const [walkNote, setWalkNote] = useState<string | null>(null);
   const [hopResult, setHopResult] = useState<HopExploreResult | null>(null);
   const [selectedHops, setSelectedHops] = useState<1 | 2 | 3>(2);
+  const [currency, setCurrency] = useState<string>('');
+  const currencyRef = useRef<string>('');
   const [graphMinAmt, setGraphMinAmt] = useState('');
   const [graphDirection, setGraphDirection] = useState<'both' | 'out' | 'in'>('both');
   const [graphOnlyCompleted, setGraphOnlyCompleted] = useState(false);
@@ -466,10 +481,10 @@ export function App() {
     let cands: DuplicateCandidate[];
     if (csv) {
       ws = await engine.open(null);
-      const loaded = await engine.loadTransactionCsv(csv.file, csv.mapping);
+      const loaded = await engine.loadTransactionCsv(csv.file, csv.mapping, csv.currency ?? '');
       setLoadStats(loaded);
       setCsvSource({ ...csv, skipped: loaded.skipped });
-      setCaseMeta({ title: `Your CSV: ${csv.name} (${loaded.edges.toLocaleString()} transactions)` });
+      setCaseMeta({ title: `Your file: ${csv.name} (${loaded.edges.toLocaleString()} links)` });
       cands = computeNameCandidates(loaded.holders);
     } else {
       const d = DATASETS.find((x) => x.key === key);
@@ -500,6 +515,9 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     }
     await engine.ensureIndexes();
     setAccountKinds(await engine.accountKinds());
+    const detectedCurr = csv?.currency !== undefined && csv.currency !== '' ? csv.currency : await engine.detectCurrency();
+    currencyRef.current = detectedCurr;
+    setCurrency(detectedCurr);
     setExposureNote(null);
 
     if (ws.restored) {
@@ -601,7 +619,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
         source: sId,
         target: eId,
         type: rType,
-        label: rType === 'SENT' && row.amt ? `$${Number(row.amt).toLocaleString()}` : rType,
+        label: rType === 'SENT' && row.amt ? formatAmount(Number(row.amt), currencyRef.current) : rType,
         isRedString: rType === 'USED_DEVICE' || rType === 'LOGGED_IN_FROM' || rType === 'SAME_AS',
         highlighted: view.path.length > 0 ? pathPairs.has(`${sId}|${eId}`) : flagged.has(sId) && flagged.has(eId),
         severed: freeze.id !== null && (sId === freeze.id || eId === freeze.id),
@@ -828,6 +846,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
       minAmount: minAmt,
       onlyCompleted: onlyComp,
       hideGateways: hideGw,
+      currency: currencyRef.current,
     });
     setHopResult(res);
     setWalk(null);
@@ -1275,6 +1294,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
       file,
       csv,
       mapping: guessMapping(csv.header),
+      currency: 'AUTO',
       error: csv.header.length < 2 ? 'This file needs a header row with at least 2 columns.' : null,
     });
   }
@@ -1291,7 +1311,8 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
       return;
     }
     // Rows are read, checked and counted in the engine worker as the file streams in; problems show as a load error.
-    const src: CsvSource = { name: csvModal.name, file: csvModal.file, mapping: csvModal.mapping, skipped: 0 };
+    const chosenCurrency = csvModal.currency === 'AUTO' ? '' : csvModal.currency;
+    const src: CsvSource = { name: csvModal.name, file: csvModal.file, mapping: csvModal.mapping, skipped: 0, currency: chosenCurrency };
     setCsvSource(src);
     setSideTab('explore');
     setCsvModal(null);
@@ -1340,7 +1361,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
       `- **Selected Node:** ${selectedNode ? `${selectedNode.fullLabel ?? selectedNode.label} (${selectedNode.id})` : 'None'}`,
       `- **Frozen Node Simulation:** ${frozenId || 'None'}`,
       freezeMetrics
-        ? `- **Freeze Blast Radius:** ${freezeMetrics.downstreamAccounts} downstream nodes (1-3 hops), ${freezeMetrics.directTransfersCut} direct links cut${hasAmounts ? `, $${freezeMetrics.volumeHalted.toLocaleString()} volume halted` : ''}`
+        ? `- **Freeze Blast Radius:** ${freezeMetrics.downstreamAccounts} downstream nodes (1-3 hops), ${freezeMetrics.directTransfersCut} direct links cut${hasAmounts ? `, ${formatAmount(freezeMetrics.volumeHalted, currency)} volume halted` : ''}`
         : '',
       `- **Analyst Feedback:** ${Object.entries(feedback).map(([id, s]) => `${id}=${s}`).join(', ') || 'None'}`,
       `- **Entity-Resolution Merges Applied:** ${candidates.filter((c) => c.merged).length}`,
@@ -1422,7 +1443,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
             value={dataset}
             disabled={Boolean(loadingMsg)}
             onChange={(e) => {
-              if (e.target.value === LOAD_CSV) setCsvModal({ name: '', file: null, csv: null, mapping: { source: -1, target: -1, amount: -1, ts: -1 }, error: null });
+              if (e.target.value === LOAD_CSV) setCsvModal({ name: '', file: null, csv: null, mapping: { source: -1, target: -1, amount: -1, ts: -1 }, currency: 'AUTO', error: null });
               else if (e.target.value === OPEN_CASE) caseInputRef.current?.click();
               else if (e.target.value === AGENT_SESSION_CASE) void openAgentSessionCase();
               else if (e.target.value === FRM_MULTIHOP) loadFrmMultihop().catch(() => undefined);
@@ -2075,6 +2096,24 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
             <select
               className="field-input"
               style={{ width: 'auto', padding: '3px 6px' }}
+              aria-label="Display currency"
+              value={currency}
+              onChange={(e) => {
+                const next = e.target.value;
+                currencyRef.current = next;
+                setCurrency(next);
+                void showView(viewRef.current);
+              }}
+            >
+              {CURRENCY_OPTIONS.map(([code, label]) => (
+                <option key={code || 'none'} value={code}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <select
+              className="field-input"
+              style={{ width: 'auto', padding: '3px 6px' }}
               aria-label="Flow direction filter"
               value={graphDirection}
               onChange={(e) => setGraphDirection(e.target.value as 'both' | 'out' | 'in')}
@@ -2119,6 +2158,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
             walkPath={walkPath}
             walkAlts={walkAlts}
             walkLegTs={walkLegTs}
+            currency={currency}
             overlay={
               demo && (
                 <div className="demo-caption" role="status" aria-live="polite">
@@ -2383,12 +2423,12 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                             {c && <span className="row-num">+{c.score}</span>}
                           </div>
                           <div className="prose" style={{ fontSize: 12, margin: '4px 0' }}>
-                            {explainWalkStep(s)}
+                            {explainWalkStep(s, currency)}
                           </div>
                           {c && (
                             <div className="row-sub walk-edge-facts">
                               :{c.edgeType}
-                              {c.amount !== undefined && c.edgeType === 'SENT' ? ` · $${c.amount.toLocaleString('en-US')}` : ''}
+                              {c.amount !== undefined && c.edgeType === 'SENT' ? ` · ${formatAmount(c.amount, currency)}` : ''}
                               {c.tsStr ? ` · ${c.tsStr}` : ''}
                               {c.toLabel !== c.toId ? ` · ${c.toLabel}` : ''}
                             </div>
@@ -2685,6 +2725,24 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
             {csvModal.csv && csvModal.csv.header.length >= 2 && (
               <>
                 <div className="map-grid">
+                  <label className="field">
+                    <span className="field-head">
+                      <span>Amount Currency</span>
+                      <span className="aside">your choice</span>
+                    </span>
+                    <select
+                      className="field-input"
+                      value={csvModal.currency}
+                      onChange={(e) => setCsvModal({ ...csvModal, currency: e.target.value })}
+                    >
+                      <option value="AUTO">Auto-detect from file (or plain number)</option>
+                      {CURRENCY_OPTIONS.map(([code, label]) => (
+                        <option key={code || 'none'} value={code}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   {(
                     [
                       ['source', 'Source Column', true, ''],

@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import cytoscape, { type Core } from 'cytoscape';
-import type { GraphEdge, GraphNode } from './relateEngine';
+import { formatAmount, type GraphEdge, type GraphNode } from './relateEngine';
 
 interface Props {
   nodes: GraphNode[];
@@ -16,6 +16,8 @@ interface Props {
   walkLegTs?: Record<string, number>;
   /** Drawn over the board's top-left corner (scripted-demo captions). */
   overlay?: React.ReactNode;
+  /** Display currency code (e.g. INR, USD, EUR, or empty for plain numbers). */
+  currency?: string;
 }
 
 interface Hover {
@@ -127,7 +129,7 @@ function frame(cy: Core, eles: cytoscape.Collection, inset: { top: number; botto
   else cy.viewport({ zoom, pan });
 }
 
-export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelectNode, showTimelapse, emptyText, walkPath, walkAlts, walkLegTs, overlay }) => {
+export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelectNode, showTimelapse, emptyText, walkPath, walkAlts, walkLegTs, overlay, currency = '' }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cyRef = useRef<Core | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
@@ -537,7 +539,7 @@ export const GraphCanvas: React.FC<Props> = ({ nodes, edges, selectedId, onSelec
           <span className="timelapse-readout mono">
             {currentTs == null
               ? `${steps.length} timestamp${steps.length === 1 ? "" : "s"} · full graph`
-              : `${currentLabel} · $${Math.round(volume).toLocaleString()} moved · ${step! + 1}/${steps.length}`}
+              : `${currentLabel} · ${formatAmount(volume, currency)} moved · ${step! + 1}/${steps.length}`}
           </span>
         </div>
       )}

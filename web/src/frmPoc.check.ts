@@ -2,11 +2,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initSync } from '@relate/relate-wasm';
 import { explainWalkStep, parseQuickNlQuestion, runQuickNlQuery } from './nlGraph';
-import { RedStringEngine, type WalkStep } from './relateEngine';
+import { formatAmount, RedStringEngine, type WalkStep } from './relateEngine';
 import { guessMapping } from './csvImport';
 import { isGzipCsvFile, isParquetFile } from './parquetImport';
 
 initSync({ module: readFileSync('node_modules/@relate/relate-wasm/relate_bg.wasm') });
+
+// 0. Currency formatting tests (never hardcode USD)
+assert.equal(formatAmount(187700, 'INR'), '₹1,87,700');
+assert.equal(formatAmount(9400, 'USD'), '$9,400');
+assert.equal(formatAmount(5000, 'EUR'), '€5,000');
+assert.equal(formatAmount(5000, ''), '5,000');
 
 // 1. Plain-English NL parser tests
 assert.deepEqual(parseQuickNlQuestion('show 2 hops out of MULE-HUB1', null), {
@@ -53,9 +59,11 @@ const sampleStep: WalkStep = {
     { toId: 'MULE-L2B', toLabel: 'S. Sharma', edgeType: 'SENT', score: 40, reasons: [] },
   ],
 };
-const stepText = explainWalkStep(sampleStep);
+const stepText = explainWalkStep(sampleStep, 'USD');
 assert.ok(stepText.includes('MULE-HUB1 -> MULE-L2A'), stepText);
 assert.ok(stepText.includes('$9,400'), stepText);
+assert.ok(explainWalkStep(sampleStep, 'INR').includes('₹9,400'));
+assert.ok(explainWalkStep(sampleStep, '').includes('9,400'));
 assert.ok(stepText.includes('4 min'), stepText);
 assert.ok(stepText.includes('96%'), stepText);
 assert.ok(stepText.includes('Picked over 1 other branch'), stepText);

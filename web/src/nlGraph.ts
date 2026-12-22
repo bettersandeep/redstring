@@ -1,5 +1,5 @@
 import type { AgentEngine } from './agent';
-import type { HopExploreOptions, HopExploreResult, QueryRun, WalkStep } from './relateEngine';
+import { formatAmount, type HopExploreOptions, type HopExploreResult, type QueryRun, type WalkStep } from './relateEngine';
 
 export interface NlGraphResult {
   summary: string;
@@ -17,8 +17,8 @@ export interface NlQueryEngine extends AgentEngine {
   exploreHops(seedId: string, opts: HopExploreOptions): Promise<HopExploreResult>;
 }
 
-function fmtMoney(n: number): string {
-  return `$${Math.round(n).toLocaleString('en-US')}`;
+function fmtMoney(n: number, currency?: string): string {
+  return formatAmount(n, currency);
 }
 
 function fmtDelay(sec: number): string {
@@ -28,7 +28,7 @@ function fmtDelay(sec: number): string {
 }
 
 /** Turn a Follow-the-Money step into plain English for FRM analysts. */
-export function explainWalkStep(step: WalkStep): string {
+export function explainWalkStep(step: WalkStep, currency?: string): string {
   const chosen = step.chosen;
   if (!chosen) {
     return `Stopped at ${step.fromId}: no eligible outgoing transfer continued the money trail.`;
@@ -40,7 +40,7 @@ export function explainWalkStep(step: WalkStep): string {
       : `Picked over ${alts} other branch${alts === 1 ? '' : 'es'}.`;
   const parts: string[] = [];
   if (chosen.amount !== undefined && chosen.edgeType === 'SENT') {
-    parts.push(`received ${fmtMoney(chosen.amount)}`);
+    parts.push(`received ${fmtMoney(chosen.amount, currency)}`);
   }
   if (chosen.dwellSec !== undefined && chosen.edgeType === 'SENT') {
     parts.push(`${fmtDelay(chosen.dwellSec)} after the prior transfer`);
