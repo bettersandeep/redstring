@@ -1,5 +1,6 @@
 import init, { RelateDb } from '@relate/relate-wasm';
-import { streamTransactionCsv, type ColumnMapping } from './csvImport';
+import { type ColumnMapping } from './csvImport';
+import { streamTransactionFile } from './parquetImport';
 
 interface Envelope {
   columns: string[];
@@ -185,6 +186,45 @@ export interface TxRow {
   /** Account kind, e.g. member / outside_vpa / merchant. Convicted Exposure can filter on it. */
   kind_from?: string;
   kind_to?: string;
+  /** Optional device and location columns for multi-hop fraud ring discovery. */
+  device_from?: string;
+  device_to?: string;
+  location_from?: string;
+  location_to?: string;
+  ip_prefix?: string;
+}
+
+export interface HopExploreOptions {
+  hops: 1 | 2 | 3;
+  direction: 'out' | 'in' | 'both';
+  minAmount?: number;
+  maxAmount?: number;
+  onlyCompleted?: boolean;
+  hideGateways?: boolean;
+  maxNodesPerHop?: number;
+}
+
+export interface HopLayerSummary {
+  hop: number;
+  accounts: number;
+  transfers: number;
+  totalAmount: number;
+  flaggedAccounts: number;
+  summary: string;
+}
+
+export interface HopExploreResult {
+  seedId: string;
+  hops: 1 | 2 | 3;
+  direction: 'out' | 'in' | 'both';
+  nodeIds: string[];
+  hopByNodeId: Record<string, number>;
+  deviceIds: string[];
+  locationIds: string[];
+  layers: HopLayerSummary[];
+  summary: string[];
+  elapsedMs: number;
+  run: QueryRun;
 }
 
 /** Convicted Exposure thresholds: every one is a query parameter. */
@@ -767,14 +807,24 @@ RETURN merges, feedback, frozen,
     const t0 = performance.now();
     // Each edge finds its two accounts by id: without this index every lookup scans all accounts.
     this.mustExecute('CREATE INDEX account_id IF NOT EXISTS FOR (a:Account) ON (a.id)', {});
+    this.mustExecute('CREATE INDEX device_id IF NOT EXISTS FOR (d:Device) ON (d.id)', {});
+    this.mustExecute('CREATE INDEX location_id IF NOT EXISTS FOR (l:Location) ON (l.id)', {});
     const holders = new Map<string, string>();
     const illicit = new Set<string>();
+    const devices = new Set<string>();
+    const locations = new Set<string>();
+    const usedDeviceEdges = new Set<string>();
+    const atLocationEdges = new Set<string>();
     let edges = 0;
-    const res = await streamTransactionCsv(file, mapping, (rows) => {
+    const res = await streamTransactionFile(file, mapping, (rows) => {
       const accounts: Array<{ id: string; holder_name: string; kind: string | null }> = [];
       const marked: string[] = [];
-      const add = (id: string, name: string | undefined, flag: string | undefined, kind: string | undefined) => {
-        // Any row that labels the account illicit is enough, also when an earlier row did not.
+      const newDevices: Array<{ id: string }> = [];
+      const newLocations: Array<{ id: string }> = [];
+      const devLinks: Array<{ account_id: string; device_id: string; ts: number }> = [];
+      const locLinks: Array<{ account_id: string; location_id: string; ip_prefix: string | null; ts: number }> = [];
+
+      const addAccount = (id: string, name: string | undefined, flag: string | undefined, kind: string | undefined) => {
         if (flag && /^(true|1|yes)$/i.test(flag) && !illicit.has(id)) {
           illicit.add(id);
           marked.push(id);
@@ -783,19 +833,57 @@ RETURN merges, feedback, frozen,
         holders.set(id, name || id);
         accounts.push({ id, holder_name: name || id, kind: kind || null });
       };
+
+      const addDevice = (accountId: string, deviceId: string | undefined, ts: number) => {
+        if (!deviceId) return;
+        if (!devices.has(deviceId)) {
+          devices.add(deviceId);
+          newDevices.push({ id: deviceId });
+        }
+        const edgeKey = `${accountId}|${deviceId}`;
+        if (!usedDeviceEdges.has(edgeKey)) {
+          usedDeviceEdges.add(edgeKey);
+          devLinks.push({ account_id: accountId, device_id: deviceId, ts });
+        }
+      };
+
+      const addLocation = (accountId: string, locationId: string | undefined, ipPrefix: string | undefined, ts: number) => {
+        if (!locationId) return;
+        if (!locations.has(locationId)) {
+          locations.add(locationId);
+          newLocations.push({ id: locationId });
+        }
+        const edgeKey = `${accountId}|${locationId}`;
+        if (!atLocationEdges.has(edgeKey)) {
+          atLocationEdges.add(edgeKey);
+          locLinks.push({ account_id: accountId, location_id: locationId, ip_prefix: ipPrefix ?? null, ts });
+        }
+      };
+
       for (const r of rows) {
-        add(r.from_id, r.holder_from, r.illicit_from, r.kind_from);
-        add(r.to_id, r.holder_to, r.illicit_to, r.kind_to);
+        addAccount(r.from_id, r.holder_from, r.illicit_from, r.kind_from);
+        addAccount(r.to_id, r.holder_to, r.illicit_to, r.kind_to);
+        addDevice(r.from_id, r.device_from, r.ts);
+        addDevice(r.to_id, r.device_to, r.ts);
+        addLocation(r.from_id, r.location_from, r.ip_prefix, r.ts);
+        addLocation(r.to_id, r.location_to, r.ip_prefix, r.ts);
       }
+
       if (accounts.length > 0) {
         this.mustExecute(
           `UNWIND $rows AS r
-           CREATE (:Account {id: r.id, holder_name: r.holder_name, kind: r.kind, source: 'csv-upload'})`,
+           CREATE (:Account {id: r.id, holder_name: r.holder_name, kind: r.kind, source: 'file-upload'})`,
           { rows: accounts },
         );
       }
       if (marked.length > 0) {
         this.mustExecute('UNWIND $ids AS id MATCH (a:Account {id: id}) SET a.is_laundering_gt = true', { ids: marked });
+      }
+      if (newDevices.length > 0) {
+        this.mustExecute('UNWIND $rows AS r CREATE (:Device {id: r.id})', { rows: newDevices });
+      }
+      if (newLocations.length > 0) {
+        this.mustExecute('UNWIND $rows AS r CREATE (:Location {id: r.id})', { rows: newLocations });
       }
       this.mustExecute(
         `UNWIND $rows AS r
@@ -803,7 +891,7 @@ RETURN merges, feedback, frozen,
          CREATE (a)-[:SENT {tx_id: r.tx_id, amount: r.amount, ts: r.ts, currency: r.currency, payment_format: r.payment_format, status: r.status}]->(b)`,
         {
           rows: rows.map((r) => ({
-            tx_id: `CSV-${++edges}`,
+            tx_id: `TX-${++edges}`,
             from_id: r.from_id,
             to_id: r.to_id,
             amount: r.amount,
@@ -814,11 +902,27 @@ RETURN merges, feedback, frozen,
           })),
         },
       );
+      if (devLinks.length > 0) {
+        this.mustExecute(
+          `UNWIND $rows AS r
+           MATCH (a:Account {id: r.account_id}), (d:Device {id: r.device_id})
+           CREATE (a)-[:USED_DEVICE {first_seen: r.ts, last_seen: r.ts}]->(d)`,
+          { rows: devLinks },
+        );
+      }
+      if (locLinks.length > 0) {
+        this.mustExecute(
+          `UNWIND $rows AS r
+           MATCH (a:Account {id: r.account_id}), (l:Location {id: r.location_id})
+           CREATE (a)-[:AT_LOCATION {ip_prefix: r.ip_prefix, ts: r.ts}]->(l)`,
+          { rows: locLinks },
+        );
+      }
     });
     return {
       loadMs: Number((performance.now() - t0).toFixed(1)),
-      nodes: holders.size,
-      edges,
+      nodes: holders.size + devices.size + locations.size,
+      edges: edges + usedDeviceEdges.size + atLocationEdges.size,
       skipped: res.skipped,
       errors: res.errors,
       holders: holders.size <= NAME_CANDIDATE_LIMIT ? Array.from(holders, ([id, name]) => ({ id, name })) : [],
@@ -1627,6 +1731,150 @@ RETURN COUNT { (a)-[o:SENT]->() WHERE o.status IS NULL OR toLower(o.status) IN $
     const run = this.runBucketed('exposure', 'Convicted Exposure: Stamp SUSPECTED', EXPOSURE_STAMP, { ...p, rule: exposureRule(p), now: new Date().toISOString() }, clear);
     if (run.error) throw new Error(run.error);
     return { cleared, stamped: run.rows.reduce((sum, r) => sum + num(r.stamped), 0), runs: [run] };
+  }
+
+  /**
+   * Explore 1, 2, or 3 hops from a seed account with plain-English hop summaries,
+   * amount/status/hub filters, and shared Device/Location links.
+   */
+  exploreHops(seedId: string, opts: HopExploreOptions): HopExploreResult {
+    const t0 = performance.now();
+    const hops = opts.hops;
+    const direction = opts.direction;
+    const minAmount = opts.minAmount ?? 0;
+    const maxAmount = opts.maxAmount ?? 0;
+    const onlyCompleted = opts.onlyCompleted ?? false;
+    const hideGateways = opts.hideGateways ?? true;
+    const maxNodesPerHop = opts.maxNodesPerHop ?? 35;
+
+    const pattern =
+      direction === 'out'
+        ? '(src:Account)-[r:SENT]->(dst:Account)'
+        : direction === 'in'
+          ? '(src:Account)<-[r:SENT]-(dst:Account)'
+          : '(src:Account)-[r:SENT]-(dst:Account)';
+
+    const visited = new Set<string>([seedId]);
+    const hopByNodeId: Record<string, number> = { [seedId]: 0 };
+    let frontier: string[] = [seedId];
+    const layers: HopLayerSummary[] = [];
+    const summary: string[] = [];
+    let lastRun: QueryRun = { label: `Explore ${hops} Hop(s)`, cypher: '', elapsedMs: 0, rows: [], error: null };
+
+    for (let h = 1; h <= hops; h++) {
+      if (frontier.length === 0) break;
+      const cypher = `UNWIND $frontier AS sid
+MATCH ${pattern.replace('src:Account', 'src:Account {id: sid}')}
+WHERE NOT dst.id IN $visited
+  AND ($minAmt <= 0 OR coalesce(r.amount, 0) >= $minAmt)
+  AND ($maxAmt <= 0 OR coalesce(r.amount, 0) <= $maxAmt)
+  AND (NOT $onlyCompleted OR r.status IS NULL OR toLower(r.status) IN ['success', 'completed', 'settled'])
+WITH dst, count(r) AS tx_count, sum(coalesce(r.amount, 0)) AS total_amt,
+     coalesce(dst.is_laundering_gt, false) AS flagged
+OPTIONAL MATCH (dst)-[degRel:SENT]-()
+WITH dst, tx_count, total_amt, flagged, count(degRel) AS total_deg
+WHERE NOT $hideGateways OR total_deg <= 200
+RETURN dst.id AS id, tx_count, total_amt, flagged
+ORDER BY flagged DESC, total_amt DESC, tx_count DESC
+LIMIT $limit`;
+
+      lastRun = this.runRead(`Explore Hop ${h} (${direction})`, cypher, {
+        frontier,
+        visited: Array.from(visited),
+        minAmt: minAmount,
+        maxAmt: maxAmount,
+        onlyCompleted,
+        hideGateways,
+        limit: maxNodesPerHop,
+      });
+
+      const nextFrontier: string[] = [];
+      let layerTransfers = 0;
+      let layerAmount = 0;
+      let layerFlagged = 0;
+
+      for (const row of lastRun.rows) {
+        const id = String(row.id);
+        if (visited.has(id)) continue;
+        visited.add(id);
+        hopByNodeId[id] = h;
+        nextFrontier.push(id);
+        layerTransfers += num(row.tx_count);
+        layerAmount += num(row.total_amt);
+        if (row.flagged) layerFlagged++;
+      }
+
+      const dirPhrase =
+        direction === 'out' ? 'received money' : direction === 'in' ? 'sent money' : 'transacted';
+      const flagPhrase = layerFlagged > 0 ? ` (${layerFlagged} flagged)` : '';
+      const line =
+        nextFrontier.length === 0
+          ? `Hop ${h}: no additional accounts matched the active filters.`
+          : `Hop ${h}: ${nextFrontier.length} account${nextFrontier.length === 1 ? '' : 's'}${flagPhrase} ${dirPhrase} across ${layerTransfers.toLocaleString('en-US')} transfer${layerTransfers === 1 ? '' : 's'} totaling ${fmtAmt(layerAmount)}.`;
+
+      layers.push({
+        hop: h,
+        accounts: nextFrontier.length,
+        transfers: layerTransfers,
+        totalAmount: Number(layerAmount.toFixed(2)),
+        flaggedAccounts: layerFlagged,
+        summary: line,
+      });
+      summary.push(line);
+      frontier = nextFrontier;
+    }
+
+    const accountIds = Array.from(visited);
+    const devRun = this.runRead(
+      'Shared Devices in Hop View',
+      `UNWIND $ids AS aid
+MATCH (a:Account {id: aid})-[:USED_DEVICE]->(d:Device)
+WITH d, collect(DISTINCT a.id) AS accts
+WHERE size(accts) >= 2
+RETURN d.id AS id, size(accts) AS acct_count
+ORDER BY acct_count DESC
+LIMIT 15`,
+      { ids: accountIds },
+    );
+    const deviceIds = devRun.rows.map((r) => String(r.id));
+
+    const locRun = this.runRead(
+      'Shared Locations in Hop View',
+      `UNWIND $ids AS aid
+MATCH (a:Account {id: aid})-[:AT_LOCATION]->(l:Location)
+WITH l, collect(DISTINCT a.id) AS accts
+WHERE size(accts) >= 2
+RETURN l.id AS id, size(accts) AS acct_count
+ORDER BY acct_count DESC
+LIMIT 10`,
+      { ids: accountIds },
+    );
+    const locationIds = locRun.rows.map((r) => String(r.id));
+
+    if (deviceIds.length > 0) {
+      summary.push(
+        `Shared devices: ${deviceIds.length} device${deviceIds.length === 1 ? '' : 's'} link multiple accounts in this view.`,
+      );
+    }
+    if (locationIds.length > 0) {
+      summary.push(
+        `Shared locations: ${locationIds.length} location${locationIds.length === 1 ? '' : 's'} link multiple accounts in this view.`,
+      );
+    }
+
+    return {
+      seedId,
+      hops,
+      direction,
+      nodeIds: [...accountIds, ...deviceIds, ...locationIds],
+      hopByNodeId,
+      deviceIds,
+      locationIds,
+      layers,
+      summary,
+      elapsedMs: Number((performance.now() - t0).toFixed(1)),
+      run: lastRun,
+    };
   }
 
   /** Write the walk as an auditable (:Judgment)-[:DECIDED]->(seed). Re-stamping replaces the old one. */

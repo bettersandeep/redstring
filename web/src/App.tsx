@@ -3,10 +3,16 @@ import {
   generateSampleCsv,
   guessMapping,
   mappingError,
-  readCsvHead,
   type ColumnMapping,
   type CsvPreview,
 } from './csvImport';
+import { readTransactionFileHead } from './parquetImport';
+import {
+  explainWalkStep,
+  parseQuickNlQuestion,
+  runQuickNlQuery,
+  type NlGraphResult,
+} from './nlGraph';
 import { labelsCsv, parseCaseBundle, type CaseBundle } from './caseBundle';
 import { buildEvidenceCardSvg } from './evidenceCard';
 import { createEngineClient } from './engineClient';
@@ -29,6 +35,7 @@ import {
   type FreezeBlast,
   type GraphEdge,
   type GraphNode,
+  type HopExploreResult,
   type MergeUnlock,
   type NodeHit,
   type PatternMode,
@@ -201,9 +208,9 @@ const SLIDERS: Record<FinderMode, Array<{ key: keyof typeof DEFAULT_PARAMS; labe
   ],
   risk: [{ key: 'minScore', label: 'Min Risk Score', min: 0, max: 100, step: 5, unit: '' }],
   exposure: [
-    { key: 'minConvicted', label: 'Min Distinct Convicted', min: 1, max: 20, step: 1, unit: '' },
-    { key: 'minTransfers', label: 'Min Transfers With Them', min: 1, max: 50, step: 1, unit: '' },
-    { key: 'maxCounterparties', label: 'Max Counterparties (drops gateways)', min: 10, max: 2000, step: 10, unit: '' },
+    { key: 'minConvicted', label: 'Linked Flagged Accounts', min: 1, max: 20, step: 1, unit: '' },
+    { key: 'minTransfers', label: 'Min Transfers With Flagged', min: 1, max: 50, step: 1, unit: '' },
+    { key: 'maxCounterparties', label: 'Hide Hubs / Gateways (over N accounts)', min: 10, max: 2000, step: 10, unit: '' },
   ],
 };
 
@@ -212,7 +219,7 @@ const MODES: Array<[FinderMode, string]> = [
   ['hubs', 'Hubs'],
   ['cycles', 'Cycles'],
   ['risk', 'Auto Risk'],
-  ['exposure', 'Exposure'],
+  ['exposure', 'Fraud Links'],
 ];
 
 const datasetLabel = (key: DatasetKey, fileName: string | null) =>
@@ -311,6 +318,15 @@ export function App() {
   const [walkHop, setWalkHop] = useState(0);
   const [walkPlaying, setWalkPlaying] = useState(false);
   const [walkNote, setWalkNote] = useState<string | null>(null);
+  const [nlInput, setNlInput] = useState('');
+  const [nlBusy, setNlBusy] = useState(false);
+  const [nlResult, setNlResult] = useState<NlGraphResult | null>(null);
+  const [nlShowCypher, setNlShowCypher] = useState(false);
+  const [hopResult, setHopResult] = useState<HopExploreResult | null>(null);
+  const [graphMinAmt, setGraphMinAmt] = useState('');
+  const [graphDirection, setGraphDirection] = useState<'both' | 'out' | 'in'>('both');
+  const [graphOnlyCompleted, setGraphOnlyCompleted] = useState(false);
+  const [graphHideGateways, setGraphHideGateways] = useState(true);
   /** Agent-written (:Judgment) nodes in the whole case, and every judgment on the selected node. */
   const [agentJudgments, setAgentJudgments] = useState<CaseJudgment[]>([]);
   const [nodeJudgments, setNodeJudgments] = useState<CaseJudgment[]>([]);
@@ -724,7 +740,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
           label: r.label,
           type: r.type,
           metric: String(r.convicted),
-          detail: `${r.convicted} convicted · ${r.transfers} transfers · ${Math.round(r.amount).toLocaleString('en-US')} total · ${r.counterparties} counterparties`,
+          detail: `${r.convicted} flagged · ${r.transfers} transfers · ${Math.round(r.amount).toLocaleString('en-US')} total · ${r.counterparties} connected accounts`,
           groundTruth: false,
         }));
         context = res.rows.slice(0, 10).flatMap((r) => r.convictedIds.slice(0, 3));
@@ -785,14 +801,66 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     }
   }
 
-  async function handleExpand() {
-    if (!selectedNode) return;
-    const v = viewRef.current;
-    const added = [selectedNode.id, ...(await engine.neighborIds(selectedNode.id))];
-    if (engine.lastRun) record(engine.lastRun);
-    // The new neighbours go first: the board keeps the first 120 focus ids, so appended ones could fall off.
-    const gained = (await showView({ ...v, focus: Array.from(new Set([...added, ...v.focus])) })) - graphNodes.length;
-    setFeedbackNote(gained > 0 ? `+${gained} node${gained === 1 ? '' : 's'} on the board. Click one to keep walking.` : 'No new nodes. Every link of this node is already on the board.');
+  async function handleExploreHops(hops: 1 | 2 | 3, seedOverride?: string) {
+    const seedId = seedOverride ?? selectedNode?.id;
+    if (!seedId) return;
+    const minAmt = Number(graphMinAmt.replace(/[^0-9.]/g, '')) || 0;
+    const res = await engine.exploreHops(seedId, {
+      hops,
+      direction: graphDirection,
+      minAmount: minAmt,
+      onlyCompleted: graphOnlyCompleted,
+      hideGateways: graphHideGateways,
+    });
+    setHopResult(res);
+    setWalk(null);
+    if (res.nodeIds.length > 0) {
+      await showView({ focus: res.nodeIds, flagged: [seedId], path: [] });
+    }
+    setFeedbackNote(res.summary[0] ?? `Loaded ${hops}-hop view around ${seedId}.`);
+  }
+
+  async function handleNlAsk(rawQuestion: string) {
+    const q = rawQuestion.trim();
+    if (!q || nlBusy) return;
+    setNlBusy(true);
+    setNlShowCypher(false);
+    try {
+      const intent = parseQuickNlQuestion(q, selectedNode?.id ?? null);
+      if (!intent) {
+        setNlResult({
+          summary:
+            'Try asking: "show 2 hops from <account>", "accounts linked to fraud", "shared devices", "shared locations", "transfers over 5000", or connect an LLM in the Agent tab for open-ended questions.',
+          details: [],
+          nodeIds: [],
+          flaggedIds: [],
+          cypher: '',
+          elapsedMs: 0,
+          mode: 'llm',
+        });
+        return;
+      }
+      const minAmt = Number(graphMinAmt.replace(/[^0-9.]/g, '')) || 0;
+      const res = await runQuickNlQuery(
+        {
+          run: (label, cypher, p) => agentEngine.run(label, cypher, p),
+          runRead: (label, cypher, p) => agentEngine.runRead(label, cypher, p),
+          exploreHops: (sid, opts) => engine.exploreHops(sid, opts),
+        },
+        intent,
+        { minAmount: minAmt, onlyCompleted: graphOnlyCompleted, hideGateways: graphHideGateways },
+      );
+      setNlResult(res);
+      if (res.mode === 'walk' && res.walkSeedId) {
+        await runWalk(res.walkSeedId);
+      } else if (res.nodeIds.length > 0) {
+        if (res.hopResult) setHopResult(res.hopResult);
+        setWalk(null);
+        await showView({ focus: res.nodeIds, flagged: res.flaggedIds, path: [] });
+      }
+    } finally {
+      setNlBusy(false);
+    }
   }
 
   /** Walk from `seedId`; the board shows hop `startHop` (the full walk by default). */
@@ -1035,7 +1103,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     try {
       const blob = await (await fetch(`data/${PAYMENTS_CSV}`)).blob();
       const file = new File([blob], PAYMENTS_CSV, { type: 'text/csv' });
-      const src: CsvSource = { name: PAYMENTS_CSV, file, mapping: guessMapping((await readCsvHead(file)).header), skipped: 0 };
+      const src: CsvSource = { name: PAYMENTS_CSV, file, mapping: guessMapping((await readTransactionFileHead(file)).header), skipped: 0 };
       setCsvSource(src);
       await switchDataset('custom', { csv: src });
     } finally {
@@ -1123,7 +1191,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     });
 
   async function openCsv(file: File) {
-    const csv = await readCsvHead(file);
+    const csv = await readTransactionFileHead(file);
     setCsvModal({
       name: file.name,
       file,
@@ -1293,7 +1361,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
             {csvSource?.name !== PAYMENTS_CSV && <option value={PAYMENTS}>Synthetic Payments (199k transfers)</option>}
             {csvSource && <option value="custom">{datasetLabel('custom', csvSource.name)}</option>}
             {caseSource && <option value="case">{datasetLabel('case', caseSource.name)}</option>}
-            <option value={LOAD_CSV}>Load Your Own CSV…</option>
+            <option value={LOAD_CSV}>Load Parquet or CSV…</option>
             <option value={OPEN_CASE}>Open Case File (.json)…</option>
             <option value={AGENT_SESSION_CASE}>Open Real Agent Session (Claude over MCP)</option>
           </select>
@@ -1484,8 +1552,8 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                           }}
                         >
                           <option value="both">Money in or out</option>
-                          <option value="in">Received from convicted</option>
-                          <option value="out">Sent to convicted</option>
+                          <option value="in">Received from flagged</option>
+                          <option value="out">Sent to flagged</option>
                         </select>
                       </label>
                       {accountKinds.length > 0 && (
@@ -1897,6 +1965,98 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
             )}
           </div>
 
+          <div className="canvas-toolbar" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <form
+              style={{ display: 'flex', gap: 6, flex: '1 1 320px', alignItems: 'center' }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleNlAsk(nlInput);
+              }}
+            >
+              <input
+                className="field-input"
+                type="text"
+                placeholder='Ask in plain English: e.g. "2 hops from MULE-HUB1", "accounts linked to fraud", "shared devices"'
+                value={nlInput}
+                onChange={(e) => setNlInput(e.target.value)}
+                aria-label="Ask a question in plain English"
+                style={{ flex: 1, minWidth: 220 }}
+              />
+              <button type="submit" className="btn btn-primary" disabled={nlBusy || !nlInput.trim()}>
+                {nlBusy ? 'Building…' : 'Ask & Graph'}
+              </button>
+            </form>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <span>Min Amt</span>
+                <input
+                  className="field-input mono"
+                  style={{ width: 76, padding: '3px 6px' }}
+                  placeholder="0"
+                  value={graphMinAmt}
+                  onChange={(e) => setGraphMinAmt(e.target.value)}
+                />
+              </label>
+              <select
+                className="field-input"
+                style={{ width: 'auto', padding: '3px 6px' }}
+                aria-label="Flow direction filter"
+                value={graphDirection}
+                onChange={(e) => setGraphDirection(e.target.value as 'both' | 'out' | 'in')}
+              >
+                <option value="both">Money In & Out</option>
+                <option value="out">Money Out Only</option>
+                <option value="in">Money In Only</option>
+              </select>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={graphOnlyCompleted}
+                  onChange={(e) => setGraphOnlyCompleted(e.target.checked)}
+                />
+                <span>Completed only</span>
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={graphHideGateways}
+                  onChange={(e) => setGraphHideGateways(e.target.checked)}
+                />
+                <span>Hide gateways</span>
+              </label>
+            </div>
+          </div>
+
+          {nlResult && (
+            <div className="callout" style={{ margin: '0 12px 6px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <strong>{nlResult.summary}</strong>
+                <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
+                  {nlResult.cypher && (
+                    <button type="button" className="text-btn small" onClick={() => setNlShowCypher((v) => !v)}>
+                      {nlShowCypher ? 'Hide query' : 'Audit query'}
+                    </button>
+                  )}
+                  <button type="button" className="text-btn small" onClick={() => setNlResult(null)}>
+                    Close
+                  </button>
+                </span>
+              </div>
+              {nlResult.details.length > 0 && (
+                <ul className="reason-list" style={{ margin: 0 }}>
+                  {nlResult.details.map((d) => (
+                    <li key={d}>{d}</li>
+                  ))}
+                </ul>
+              )}
+              {nlShowCypher && nlResult.cypher && (
+                <pre className="mono" style={{ fontSize: 11, margin: '4px 0 0', whiteSpace: 'pre-wrap' }}>
+                  {nlResult.cypher}
+                </pre>
+              )}
+            </div>
+          )}
+
           <GraphCanvas
             nodes={graphNodes}
             edges={graphEdges}
@@ -1948,7 +2108,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
               onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setXrayOpen((o) => !o))}
             >
               <span className="xray-label">
-                <span className="xray-name">CYPHER X-RAY</span>
+                <span className="xray-name">QUERY AUDIT (CYPHER)</span>
                 <span>·</span>
                 <span className="xray-run">{lastRun?.label || 'Ready'}</span>
                 <span>·</span>
@@ -2062,11 +2222,19 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                 <section className="section">
                   <div className="section-label">Actions</div>
                   <div className="stack">
-                    <button className="btn btn-block btn-primary" onClick={handleExpand}>
-                      Expand +1 Hop
-                    </button>
+                    <div className="btn-pair" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+                      <button className="btn btn-primary" onClick={() => void handleExploreHops(1)}>
+                        1 Hop
+                      </button>
+                      <button className="btn btn-primary" onClick={() => void handleExploreHops(2)}>
+                        2 Hops
+                      </button>
+                      <button className="btn btn-primary" onClick={() => void handleExploreHops(3)}>
+                        3 Hops
+                      </button>
+                    </div>
                     <button className="btn btn-block btn-ink" onClick={() => void runWalk(selectedNode.id)}>
-                      Auto-Walk Ring ({WALK_HOPS} hops)
+                      Follow the Money ({WALK_HOPS} hops)
                     </button>
                     <button className="btn btn-block" onClick={handleToggleFreeze}>
                       {frozenId === selectedNode.id ? 'Unfreeze Node' : 'Freeze / Cut Node'}
@@ -2089,6 +2257,18 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                     </div>
                   </div>
                   {feedbackNote && <div className="callout">{feedbackNote}</div>}
+                  {hopResult && hopResult.seedId === selectedNode.id && (
+                    <div className="callout forest" style={{ marginTop: 8 }}>
+                      <div className="section-label" style={{ marginBottom: 4 }}>
+                        {hopResult.hops}-Hop Pattern Summary <span className="aside">{hopResult.elapsedMs} ms</span>
+                      </div>
+                      <ul className="reason-list" style={{ margin: 0 }}>
+                        {hopResult.summary.map((line) => (
+                          <li key={line}>{line}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </section>
               )}
 
@@ -2148,6 +2328,9 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                               {s.fromId} → {c ? c.toId : 'no onward hop'}
                             </span>
                             {c && <span className="row-num">+{c.score}</span>}
+                          </div>
+                          <div className="prose" style={{ fontSize: 12, margin: '4px 0' }}>
+                            {explainWalkStep(s)}
                           </div>
                           {c && (
                             <div className="row-sub walk-edge-facts">
@@ -2327,7 +2510,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
             <button className="guide-close" onClick={() => setCsvModal(null)} aria-label="Close CSV mapper">
               CLOSE ×
             </button>
-            <div className="guide-eyebrow">Load Your Own CSV</div>
+            <div className="guide-eyebrow">Load Parquet or CSV</div>
             <h2 id="csv-title" className="guide-title">Map Your Columns</h2>
             <p className="guide-lede">
               Any transaction export works. Pick which columns hold the sender and the receiver. The file is parsed in this tab and
@@ -2378,7 +2561,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".csv,text/csv"
+                accept=".parquet,.pq,.csv,.csv.gz,.gz,text/csv"
                 hidden
                 onChange={(e) => {
                   void handleCsvFile(e.target.files?.[0]);

@@ -1,8 +1,37 @@
 import type { TxRow } from './relateEngine';
 
-const OPTIONAL = ['holder_from', 'holder_to', 'currency', 'payment_format', 'illicit_from', 'illicit_to', 'status', 'kind_from', 'kind_to'] as const;
+export const OPTIONAL_COLUMNS = [
+  'holder_from',
+  'holder_to',
+  'currency',
+  'payment_format',
+  'illicit_from',
+  'illicit_to',
+  'status',
+  'kind_from',
+  'kind_to',
+  'device_from',
+  'device_to',
+  'location_from',
+  'location_to',
+  'ip_prefix',
+] as const;
+const OPTIONAL = OPTIONAL_COLUMNS;
 /** The modal reads only this much of the file: header and preview rows. */
 const HEAD_BYTES = 64 * 1024;
+
+function isGzipBlob(file: Blob): boolean {
+  const name = 'name' in file && typeof (file as File).name === 'string' ? (file as File).name.toLowerCase() : '';
+  return name.endsWith('.gz');
+}
+
+function textStreamFor(file: Blob): ReadableStream<string> {
+  const raw = file.stream();
+  const byteStream = isGzipBlob(file) && typeof DecompressionStream !== 'undefined'
+    ? raw.pipeThrough(new DecompressionStream('gzip'))
+    : raw;
+  return byteStream.pipeThrough(new TextDecoderStream());
+}
 
 /**
  * RFC 4180 records: quoted fields, "" escapes, embedded commas/newlines, CRLF or LF.
@@ -67,7 +96,7 @@ export class CsvRecordParser {
 }
 
 /** Epoch seconds, epoch milliseconds, or any Date.parse-able string -> epoch seconds. */
-function parseTs(raw: string): number | null {
+export function parseTimestamp(raw: string): number | null {
   if (/^\d+(\.\d+)?$/.test(raw)) {
     const n = Number(raw);
     return Math.floor(n > 1e12 ? n / 1000 : n);
@@ -75,6 +104,7 @@ function parseTs(raw: string): number | null {
   const ms = Date.parse(raw);
   return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
 }
+const parseTs = parseTimestamp;
 
 export interface CsvPreview {
   header: string[];
@@ -94,6 +124,21 @@ export interface ColumnMapping {
 
 /** Header and the first 3 rows, from the first HEAD_BYTES of the file: the file can be larger than a string can hold. */
 export async function readCsvHead(file: Blob): Promise<CsvPreview> {
+  if (isGzipBlob(file)) {
+    const parser = new CsvRecordParser();
+    const records: string[][] = [];
+    const reader = textStreamFor(file).getReader();
+    let seenBytes = 0;
+    while (records.length < 4 && seenBytes < HEAD_BYTES) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      seenBytes += chunk.value.length;
+      records.push(...parser.push(chunk.value));
+    }
+    await reader.cancel();
+    const header = (records[0] ?? []).map((h) => h.trim());
+    return { header, preview: records.slice(1, 4), rowCount: null, bytes: file.size };
+  }
   const whole = file.size <= HEAD_BYTES;
   const parser = new CsvRecordParser();
   const records = parser.push(await file.slice(0, HEAD_BYTES).text());
@@ -197,7 +242,7 @@ export async function streamTransactionCsv(
       }
     }
   };
-  const reader = file.stream().pipeThrough(new TextDecoderStream()).getReader();
+  const reader = textStreamFor(file).getReader();
   for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) take(parser.push(chunk.value));
   take(parser.end());
   if (batch.length > 0) onBatch(batch);

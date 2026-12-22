@@ -32,5 +32,7 @@ __pycache__/
 !data/cases/sar-vault/**/*.md
 # Evidence that README links to
 !docs/mcp-session.md
+!docs/frm-remote-mcp-guide.md
+!docs/frm-multiuser-sso-plan.md
 !data/findings/spelling-bridges.md
 !data/findings/hybrid-search-eval.md

@@ -1,0 +1,38 @@
+{$REDSTRING_DOMAIN:redstring.internal.company.com} {
+	# Remote MCP endpoints authenticate via per-user Bearer token inside router.py.
+	handle /mcp/* {
+		reverse_proxy router:8000
+	}
+
+	# Health check for load balancer.
+	handle /health {
+		reverse_proxy router:8000
+	}
+
+	# OAuth2 Proxy callback and sign-in routes.
+	handle /oauth2/* {
+		reverse_proxy oauth2-proxy:4180
+	}
+
+	# All browser UI and /api/* traffic requires JumpCloud or Google SSO.
+	handle {
+		forward_auth oauth2-proxy:4180 {
+			uri /oauth2/auth
+			copy_headers X-Auth-Request-Email X-Auth-Request-User
+			@unauthorized status 401
+			handle_response @unauthorized {
+				redir * /oauth2/start?rd={uri}
+			}
+		}
+
+		handle /api/* {
+			reverse_proxy router:8000
+		}
+
+		handle {
+			root * /srv/web
+			try_files {path} /index.html
+			file_server
+		}
+	}
+}

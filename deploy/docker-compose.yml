@@ -1,0 +1,48 @@
+services:
+  caddy:
+    image: caddy:2.9-alpine
+    restart: unless-stopped
+    ports:
+      - "443:443"
+      - "80:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../web/dist:/srv/web:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - oauth2-proxy
+      - router
+
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.8.1
+    restart: unless-stopped
+    command:
+      - --config=/etc/oauth2-proxy.cfg
+    env_file:
+      - .env
+    volumes:
+      # Switch to ./oauth2-proxy.google.cfg for Google Workspace SSO.
+      - ./oauth2-proxy.jumpcloud.cfg:/etc/oauth2-proxy.cfg:ro
+
+  router:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      REDSTRING_DATA_ROOT: /data/frm
+      REDSTRING_PUBLIC_URL: ${REDSTRING_PUBLIC_URL:-https://redstring.internal.company.com}
+      REDSTRING_IDLE_TIMEOUT_SEC: "1200"
+      REDSTRING_MAX_TRAVERSAL_DEPTH: "4"
+    volumes:
+      - frm_data:/data/frm
+      # Mount your installed Linux relate binary into the container.
+      - ${RELATE_HOST_BIN:-/usr/local/bin/relate}:/usr/local/bin/relate:ro
+
+volumes:
+  caddy_data:
+  caddy_config:
+  frm_data:
