@@ -153,3 +153,41 @@ def test_idle_session_reaper_cleans_dead_entries(tmp_path: Path) -> None:
     assert reaped == 1
     assert proc.terminated is True
     assert len(manager.sessions) == 0
+
+
+def test_extract_mcp_board_event_and_per_user_event_bus() -> None:
+    import json
+    from router import SessionEventBus, extract_mcp_board_event
+
+    req_body = json.dumps(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "read_cypher", "arguments": {"statement": "MATCH (a) RETURN a"}}}
+    ).encode("utf-8")
+    resp_body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+                "content": [
+                    {
+                        "type": "text",
+                        "text": json.dumps({"rows": [{"from_id": "MULE-SEED-01", "to_id": "MULE-H1-01", "device": "DEV-HERDER-01"}]}),
+                    }
+                ]
+            },
+        }
+    ).encode("utf-8")
+
+    event = extract_mcp_board_event(req_body, resp_body, "ring_case")
+    assert event is not None
+    assert event["type"] == "mcp_result"
+    assert set(event["ids"]) == {"MULE-SEED-01", "MULE-H1-01", "DEV-HERDER-01"}
+
+    bus = SessionEventBus()
+    alice_q = bus.subscribe("alice_company.com", "ring_case")
+    bob_q = bus.subscribe("bob_company.com", "ring_case")
+
+    delivered = bus.publish("alice_company.com", "ring_case", event)
+    assert delivered == 1
+    assert alice_q.get_nowait()["ids"] == event["ids"]
+    assert bob_q.empty()
+

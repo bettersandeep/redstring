@@ -7,12 +7,7 @@ import {
   type CsvPreview,
 } from './csvImport';
 import { readTransactionFileHead } from './parquetImport';
-import {
-  explainWalkStep,
-  parseQuickNlQuestion,
-  runQuickNlQuery,
-  type NlGraphResult,
-} from './nlGraph';
+import { explainWalkStep } from './nlGraph';
 import { labelsCsv, parseCaseBundle, type CaseBundle } from './caseBundle';
 import { buildEvidenceCardSvg } from './evidenceCard';
 import { createEngineClient } from './engineClient';
@@ -91,6 +86,8 @@ const LOAD_CSV = '__load_csv';
 /** The synthetic payments demo: scripts/make_demo_payments.py output, loaded through the same CSV import. */
 const PAYMENTS = '__payments';
 const PAYMENTS_CSV = 'demo_payments.csv';
+const FRM_MULTIHOP = '__frm_multihop';
+const FRM_MULTIHOP_PQ = 'frm_multihop_demo.parquet';
 const OPEN_CASE = '__open_case';
 const AGENT_SESSION_CASE = '__agent_session_case';
 const DATASET_KEY = 'redstring-dataset';
@@ -219,12 +216,14 @@ const MODES: Array<[FinderMode, string]> = [
   ['hubs', 'Hubs'],
   ['cycles', 'Cycles'],
   ['risk', 'Auto Risk'],
-  ['exposure', 'Fraud Links'],
+  ['exposure', 'Flagged'],
 ];
 
 const datasetLabel = (key: DatasetKey, fileName: string | null) =>
   key === 'custom'
-    ? fileName === PAYMENTS_CSV
+    ? fileName === FRM_MULTIHOP_PQ
+      ? 'FRM Multi-Hop Demo (1-3 Hops + Devices + Locations)'
+      : fileName === PAYMENTS_CSV
       ? 'Synthetic Payments (199k transfers)'
       : `Your CSV · ${fileName ?? ''}`
     : key === 'case'
@@ -318,15 +317,21 @@ export function App() {
   const [walkHop, setWalkHop] = useState(0);
   const [walkPlaying, setWalkPlaying] = useState(false);
   const [walkNote, setWalkNote] = useState<string | null>(null);
-  const [nlInput, setNlInput] = useState('');
-  const [nlBusy, setNlBusy] = useState(false);
-  const [nlResult, setNlResult] = useState<NlGraphResult | null>(null);
-  const [nlShowCypher, setNlShowCypher] = useState(false);
   const [hopResult, setHopResult] = useState<HopExploreResult | null>(null);
+  const [selectedHops, setSelectedHops] = useState<1 | 2 | 3>(2);
   const [graphMinAmt, setGraphMinAmt] = useState('');
   const [graphDirection, setGraphDirection] = useState<'both' | 'out' | 'in'>('both');
   const [graphOnlyCompleted, setGraphOnlyCompleted] = useState(false);
   const [graphHideGateways, setGraphHideGateways] = useState(true);
+  const [mcpModalOpen, setMcpModalOpen] = useState(false);
+  const [mcpLiveStatus, setMcpLiveStatus] = useState<'local' | 'connected'>('local');
+  const [mcpConnectInfo, setMcpConnectInfo] = useState<{
+    email?: string;
+    mcpUrl: string;
+    claudeCmd: string;
+    geminiJson: string;
+  } | null>(null);
+  const [mcpCopied, setMcpCopied] = useState<'claude' | 'gemini' | null>(null);
   /** Agent-written (:Judgment) nodes in the whole case, and every judgment on the selected node. */
   const [agentJudgments, setAgentJudgments] = useState<CaseJudgment[]>([]);
   const [nodeJudgments, setNodeJudgments] = useState<CaseJudgment[]>([]);
@@ -414,8 +419,11 @@ export function App() {
   }
 
   async function bootDataset(key: DatasetKey, opts: BootOpts = {}) {
-    const csv = key === 'custom' ? opts.csv ?? null : null;
-    const caseFile = key === 'case' ? opts.caseFile ?? null : null;
+    const csv = key === 'custom' ? (opts.csv ?? csvSource ?? null) : null;
+    const caseFile = key === 'case' ? (opts.caseFile ?? caseSource ?? null) : null;
+    if ((key === 'custom' && !csv) || (key === 'case' && !caseFile)) {
+      return bootDataset('ibm', opts);
+    }
     setLoadError(null);
     setDemo((d) => (d?.running ? d : null));
     setLoadingMsg(`Loading ${csv?.name ?? caseFile?.name ?? datasetLabel(key, null)} into RelateDB WASM…`);
@@ -801,16 +809,25 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     }
   }
 
-  async function handleExploreHops(hops: 1 | 2 | 3, seedOverride?: string) {
-    const seedId = seedOverride ?? selectedNode?.id;
+  async function handleExploreHops(
+    hops: 1 | 2 | 3,
+    seedOverride?: string,
+    filterOverride?: { direction?: 'both' | 'out' | 'in'; onlyCompleted?: boolean; hideGateways?: boolean },
+  ) {
+    const fallbackNode = graphNodes.find((n) => n.groundTruth || n.flagged) ?? graphNodes[0];
+    const seedId = seedOverride ?? selectedNode?.id ?? hopResult?.seedId ?? fallbackNode?.id;
     if (!seedId) return;
+    setSelectedHops(hops);
+    const dir = filterOverride?.direction ?? graphDirection;
+    const onlyComp = filterOverride?.onlyCompleted ?? graphOnlyCompleted;
+    const hideGw = filterOverride?.hideGateways ?? graphHideGateways;
     const minAmt = Number(graphMinAmt.replace(/[^0-9.]/g, '')) || 0;
     const res = await engine.exploreHops(seedId, {
       hops,
-      direction: graphDirection,
+      direction: dir,
       minAmount: minAmt,
-      onlyCompleted: graphOnlyCompleted,
-      hideGateways: graphHideGateways,
+      onlyCompleted: onlyComp,
+      hideGateways: hideGw,
     });
     setHopResult(res);
     setWalk(null);
@@ -820,48 +837,90 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
     setFeedbackNote(res.summary[0] ?? `Loaded ${hops}-hop view around ${seedId}.`);
   }
 
-  async function handleNlAsk(rawQuestion: string) {
-    const q = rawQuestion.trim();
-    if (!q || nlBusy) return;
-    setNlBusy(true);
-    setNlShowCypher(false);
+  async function openMcpConnectModal() {
+    setMcpModalOpen(true);
+    setMcpCopied(null);
+    const activeCaseId =
+      csvSource?.name?.replace(/\.(parquet|pq|csv\.gz|csv|rl)$/i, '').replace(/[^a-zA-Z0-9._-]/g, '_') ||
+      DATASETS.find((d) => d.key === dataset)?.rl.replace(/\.rl$/, '') ||
+      'active_case';
     try {
-      const intent = parseQuickNlQuestion(q, selectedNode?.id ?? null);
-      if (!intent) {
-        setNlResult({
-          summary:
-            'Try asking: "show 2 hops from <account>", "accounts linked to fraud", "shared devices", "shared locations", "transfers over 5000", or connect an LLM in the Agent tab for open-ended questions.',
-          details: [],
-          nodeIds: [],
-          flaggedIds: [],
-          cypher: '',
-          elapsedMs: 0,
-          mode: 'llm',
+      const res = await fetch(`/api/sessions/${encodeURIComponent(activeCaseId)}/start`, { method: 'POST' });
+      if (res.ok) {
+        const data = (await res.json()) as { mcp_url: string; claude_cmd: string };
+        const meRes = await fetch('/api/me');
+        const me = meRes.ok ? ((await meRes.json()) as { email?: string; mcp_token?: string }) : {};
+        setMcpConnectInfo({
+          email: me.email,
+          mcpUrl: data.mcp_url,
+          claudeCmd: data.claude_cmd,
+          geminiJson: JSON.stringify(
+            {
+              mcpServers: {
+                redstring: {
+                  httpUrl: data.mcp_url,
+                  ...(me.mcp_token ? { headers: { Authorization: `Bearer ${me.mcp_token}` } } : {}),
+                },
+              },
+            },
+            null,
+            2,
+          ),
         });
         return;
       }
-      const minAmt = Number(graphMinAmt.replace(/[^0-9.]/g, '')) || 0;
-      const res = await runQuickNlQuery(
-        {
-          run: (label, cypher, p) => agentEngine.run(label, cypher, p),
-          runRead: (label, cypher, p) => agentEngine.runRead(label, cypher, p),
-          exploreHops: (sid, opts) => engine.exploreHops(sid, opts),
-        },
-        intent,
-        { minAmount: minAmt, onlyCompleted: graphOnlyCompleted, hideGateways: graphHideGateways },
-      );
-      setNlResult(res);
-      if (res.mode === 'walk' && res.walkSeedId) {
-        await runWalk(res.walkSeedId);
-      } else if (res.nodeIds.length > 0) {
-        if (res.hopResult) setHopResult(res.hopResult);
-        setWalk(null);
-        await showView({ focus: res.nodeIds, flagged: res.flaggedIds, path: [] });
-      }
-    } finally {
-      setNlBusy(false);
+    } catch {
+      // Running in standalone browser mode without the remote SSO router.
     }
+    const localUrl = 'http://127.0.0.1:8765/mcp';
+    setMcpConnectInfo({
+      mcpUrl: localUrl,
+      claudeCmd: `claude mcp add --transport http redstring ${localUrl}`,
+      geminiJson: JSON.stringify({ mcpServers: { redstring: { httpUrl: localUrl } } }, null, 2),
+    });
   }
+
+  // Subscribe to live MCP query results when running behind the remote SSO Case Router.
+  useEffect(() => {
+    const activeCaseId =
+      csvSource?.name?.replace(/\.(parquet|pq|csv\.gz|csv|rl)$/i, '').replace(/[^a-zA-Z0-9._-]/g, '_') ||
+      DATASETS.find((d) => d.key === dataset)?.rl.replace(/\.rl$/, '') ||
+      '';
+    if (!activeCaseId || typeof EventSource === 'undefined') return;
+    let closed = false;
+    const es = new EventSource(`/api/sessions/${encodeURIComponent(activeCaseId)}/events`);
+    es.onmessage = async (ev) => {
+      if (closed) return;
+      try {
+        const msg = JSON.parse(ev.data) as { type?: string; ids?: string[]; tool?: string };
+        if (msg.type === 'connected') {
+          setMcpLiveStatus('connected');
+        } else if (msg.type === 'mcp_result' && Array.isArray(msg.ids) && msg.ids.length > 0) {
+          setMcpLiveStatus('connected');
+          const check = await engine.runRead(
+            'Live MCP Sync',
+            'MATCH (n) WHERE n.id IN $ids AND NOT n:Judgment RETURN n.id AS id LIMIT 120',
+            { ids: msg.ids },
+          );
+          const known = check.rows.map((r) => String(r.id));
+          if (known.length > 0) {
+            await showView({ focus: known, flagged: known.slice(0, 10), path: [] });
+            setFeedbackNote(`Synced ${known.length} nodes from Claude MCP (${msg.tool ?? 'read_cypher'}).`);
+          }
+        }
+      } catch {
+        // Ignore malformed keepalives.
+      }
+    };
+    es.onerror = () => {
+      setMcpLiveStatus('local');
+      es.close();
+    };
+    return () => {
+      closed = true;
+      es.close();
+    };
+  }, [dataset, csvSource?.name]);
 
   /** Walk from `seedId`; the board shows hop `startHop` (the full walk by default). */
   async function runWalk(seedId: string, startHop?: number): Promise<WalkResult | null> {
@@ -1096,6 +1155,25 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
       const stop = w.steps[w.steps.length - 1]?.stopReason ?? 'NO_FORWARD_EDGES';
       say(7, `Stopped with ${stop} at ${hops[hops.length - 1]?.chosen?.toId ?? w.seedId}. Flat rules missed this ring. The graph walk did not.`);
     });
+
+  /** Fetch the bundled 1-3 hop + Device + Location Parquet demo and open a 3-hop ring immediately. */
+  async function loadFrmMultihop() {
+    setLoadingMsg('Loading FRM Multi-Hop Parquet (10.4k transfers, Devices, Locations)…');
+    try {
+      const blob = await (await fetch(`data/${FRM_MULTIHOP_PQ}`)).blob();
+      const file = new File([blob], FRM_MULTIHOP_PQ, { type: 'application/octet-stream' });
+      const src: CsvSource = { name: FRM_MULTIHOP_PQ, file, mapping: guessMapping((await readTransactionFileHead(file)).header), skipped: 0 };
+      setCsvSource(src);
+      await switchDataset('custom', { csv: src });
+      setGraphDirection('out');
+      setGraphOnlyCompleted(true);
+      setGraphHideGateways(true);
+      setSelectedNode({ id: 'MULE-SEED-01', label: 'MULE-SEED-01', type: 'Account', groundTruth: true });
+      await handleExploreHops(3, 'MULE-SEED-01', { direction: 'out', onlyCompleted: true, hideGateways: true });
+    } finally {
+      setLoadingMsg('');
+    }
+  }
 
   /** Fetch the bundled synthetic payments CSV and load it like an uploaded one. */
   async function loadPayments() {
@@ -1347,6 +1425,7 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
               if (e.target.value === LOAD_CSV) setCsvModal({ name: '', file: null, csv: null, mapping: { source: -1, target: -1, amount: -1, ts: -1 }, error: null });
               else if (e.target.value === OPEN_CASE) caseInputRef.current?.click();
               else if (e.target.value === AGENT_SESSION_CASE) void openAgentSessionCase();
+              else if (e.target.value === FRM_MULTIHOP) loadFrmMultihop().catch(() => undefined);
               else if (e.target.value === PAYMENTS) loadPayments().catch(() => undefined);
               else if (e.target.value === 'case') switchDataset('case', { caseFile: caseSource }).catch(() => undefined);
               else if (e.target.value === 'custom') switchDataset('custom', { csv: csvSource }).catch(() => undefined);
@@ -1358,6 +1437,9 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
                 {d.label}
               </option>
             ))}
+            {csvSource?.name !== FRM_MULTIHOP_PQ && (
+              <option value={FRM_MULTIHOP}>FRM Multi-Hop Demo (1-3 Hops + Devices + Locations)</option>
+            )}
             {csvSource?.name !== PAYMENTS_CSV && <option value={PAYMENTS}>Synthetic Payments (199k transfers)</option>}
             {csvSource && <option value="custom">{datasetLabel('custom', csvSource.name)}</option>}
             {caseSource && <option value="case">{datasetLabel('case', caseSource.name)}</option>}
@@ -1965,97 +2047,68 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
             )}
           </div>
 
-          <div className="canvas-toolbar" style={{ flexWrap: 'wrap', gap: 8 }}>
-            <form
-              style={{ display: 'flex', gap: 6, flex: '1 1 320px', alignItems: 'center' }}
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleNlAsk(nlInput);
-              }}
-            >
+          <div className="frm-filter-bar">
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <strong>Hops:</strong>
+              {([1, 2, 3] as const).map((h) => (
+                <button
+                  key={h}
+                  type="button"
+                  className={`btn ${selectedHops === h ? 'btn-primary' : 'btn-quiet'}`}
+                  style={{ padding: '2px 8px', fontSize: 11 }}
+                  onClick={() => void handleExploreHops(h)}
+                >
+                  {h}
+                </button>
+              ))}
+            </span>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <span>Min Amt</span>
               <input
-                className="field-input"
-                type="text"
-                placeholder='Ask in plain English: e.g. "2 hops from MULE-HUB1", "accounts linked to fraud", "shared devices"'
-                value={nlInput}
-                onChange={(e) => setNlInput(e.target.value)}
-                aria-label="Ask a question in plain English"
-                style={{ flex: 1, minWidth: 220 }}
+                className="field-input mono"
+                style={{ width: 62, padding: '3px 6px' }}
+                placeholder="0"
+                value={graphMinAmt}
+                onChange={(e) => setGraphMinAmt(e.target.value)}
               />
-              <button type="submit" className="btn btn-primary" disabled={nlBusy || !nlInput.trim()}>
-                {nlBusy ? 'Building…' : 'Ask & Graph'}
-              </button>
-            </form>
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }}>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <span>Min Amt</span>
-                <input
-                  className="field-input mono"
-                  style={{ width: 76, padding: '3px 6px' }}
-                  placeholder="0"
-                  value={graphMinAmt}
-                  onChange={(e) => setGraphMinAmt(e.target.value)}
-                />
-              </label>
-              <select
-                className="field-input"
-                style={{ width: 'auto', padding: '3px 6px' }}
-                aria-label="Flow direction filter"
-                value={graphDirection}
-                onChange={(e) => setGraphDirection(e.target.value as 'both' | 'out' | 'in')}
-              >
-                <option value="both">Money In & Out</option>
-                <option value="out">Money Out Only</option>
-                <option value="in">Money In Only</option>
-              </select>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={graphOnlyCompleted}
-                  onChange={(e) => setGraphOnlyCompleted(e.target.checked)}
-                />
-                <span>Completed only</span>
-              </label>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={graphHideGateways}
-                  onChange={(e) => setGraphHideGateways(e.target.checked)}
-                />
-                <span>Hide gateways</span>
-              </label>
-            </div>
+            </label>
+            <select
+              className="field-input"
+              style={{ width: 'auto', padding: '3px 6px' }}
+              aria-label="Flow direction filter"
+              value={graphDirection}
+              onChange={(e) => setGraphDirection(e.target.value as 'both' | 'out' | 'in')}
+            >
+              <option value="both">Money In & Out</option>
+              <option value="out">Money Out Only</option>
+              <option value="in">Money In Only</option>
+            </select>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={graphOnlyCompleted}
+                onChange={(e) => setGraphOnlyCompleted(e.target.checked)}
+              />
+              <span>Completed only</span>
+            </label>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={graphHideGateways}
+                onChange={(e) => setGraphHideGateways(e.target.checked)}
+              />
+              <span>Hide gateways</span>
+            </label>
+            <button
+              type="button"
+              className="btn btn-ink frm-mcp-btn"
+              style={{ padding: '4px 10px', fontSize: 11.5 }}
+              onClick={() => void openMcpConnectModal()}
+            >
+              <span className={`status-dot ${mcpLiveStatus === 'connected' ? 'dot-forest' : ''}`} />
+              {mcpLiveStatus === 'connected' ? 'Claude MCP: Live' : 'Connect Claude MCP'}
+            </button>
           </div>
-
-          {nlResult && (
-            <div className="callout" style={{ margin: '0 12px 6px', display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <strong>{nlResult.summary}</strong>
-                <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
-                  {nlResult.cypher && (
-                    <button type="button" className="text-btn small" onClick={() => setNlShowCypher((v) => !v)}>
-                      {nlShowCypher ? 'Hide query' : 'Audit query'}
-                    </button>
-                  )}
-                  <button type="button" className="text-btn small" onClick={() => setNlResult(null)}>
-                    Close
-                  </button>
-                </span>
-              </div>
-              {nlResult.details.length > 0 && (
-                <ul className="reason-list" style={{ margin: 0 }}>
-                  {nlResult.details.map((d) => (
-                    <li key={d}>{d}</li>
-                  ))}
-                </ul>
-              )}
-              {nlShowCypher && nlResult.cypher && (
-                <pre className="mono" style={{ fontSize: 11, margin: '4px 0 0', whiteSpace: 'pre-wrap' }}>
-                  {nlResult.cypher}
-                </pre>
-              )}
-            </div>
-          )}
 
           <GraphCanvas
             nodes={graphNodes}
@@ -2171,8 +2224,8 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
               <section className="section">
                 <div className="section-label">Dossier</div>
                 <p className="prose">
-                  Click any node on the board to open its dossier. Then <strong>Expand +1 Hop</strong> to walk outward, or{' '}
-                  <strong>Auto-Walk</strong> to let the cursor follow the money.
+                  Click any node on the board to open its dossier. Then pick <strong>1 / 2 / 3 Hops</strong> in the top bar or right panel, or{' '}
+                  <strong>Follow the Money</strong> to trace the trail step by step.
                 </p>
               </section>
             </>
@@ -2497,6 +2550,65 @@ OPTIONAL MATCH ()-[r]->() WHERE type(r) <> 'DECIDED' RETURN nodes, count(r) AS e
           </section>
         </aside>
       </div>
+
+      {mcpModalOpen && mcpConnectInfo && (
+        <div className="guide-backdrop" onClick={() => setMcpModalOpen(false)}>
+          <div
+            className="guide-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Connect Local Claude or Gemini MCP"
+            style={{ maxWidth: 640 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button className="guide-close" onClick={() => setMcpModalOpen(false)} aria-label="Close MCP dialog">
+              CLOSE ×
+            </button>
+            <div className="guide-eyebrow">Live MCP Sync</div>
+            <h2 className="guide-title">Connect Your Local Claude or Gemini</h2>
+            <p className="guide-lead">
+              Ask natural-language fraud questions in your own local Claude or Gemini. When your assistant queries this
+              RedString MCP server, the returned accounts and links draw automatically on this board.
+              {mcpConnectInfo.email ? ` Signed in as ${mcpConnectInfo.email}.` : ''}
+            </p>
+            <div className="section-label" style={{ marginBottom: 6 }}>
+              1. Claude Code (one command)
+            </div>
+            <pre className="mono" style={{ padding: 10, background: 'var(--canvas)', border: '1px solid var(--rule)', overflowX: 'auto', fontSize: 11 }}>
+              {mcpConnectInfo.claudeCmd}
+            </pre>
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ marginTop: 6, marginBottom: 14 }}
+              onClick={() => {
+                void navigator.clipboard?.writeText(mcpConnectInfo.claudeCmd);
+                setMcpCopied('claude');
+              }}
+            >
+              {mcpCopied === 'claude' ? 'Copied Claude Command' : 'Copy Claude Code Command'}
+            </button>
+
+            <div className="section-label" style={{ marginBottom: 6 }}>
+              2. Gemini CLI / Antigravity (~/.gemini/settings.json)
+            </div>
+            <pre className="mono" style={{ padding: 10, background: 'var(--canvas)', border: '1px solid var(--rule)', overflowX: 'auto', fontSize: 11 }}>
+              {mcpConnectInfo.geminiJson}
+            </pre>
+            <button
+              type="button"
+              className="btn btn-quiet"
+              style={{ marginTop: 6 }}
+              onClick={() => {
+                void navigator.clipboard?.writeText(mcpConnectInfo.geminiJson);
+                setMcpCopied('gemini');
+              }}
+            >
+              {mcpCopied === 'gemini' ? 'Copied Gemini Config' : 'Copy Gemini MCP Config'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {csvModal && (
         <div className="guide-backdrop" onClick={() => setCsvModal(null)}>

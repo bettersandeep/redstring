@@ -24,7 +24,9 @@ import time
 from typing import Any
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
+from fastapi.responses import StreamingResponse
 import httpx
+import json
 
 try:
     from server.k8s_spawner import K8sConfig, K8sSessionManager
@@ -126,6 +128,106 @@ def verify_user_token(secret: str, token: str) -> str | None:
     if hmac.compare_digest(provided_sig, expected):
         return email.strip().lower()
     return None
+
+
+class SessionEventBus:
+    """In-memory per-(owner, case) pub/sub for streaming live MCP results to the browser."""
+
+    def __init__(self) -> None:
+        self._queues: dict[tuple[str, str], list[asyncio.Queue[dict[str, Any]]]] = {}
+
+    def subscribe(self, owner_key: str, case_id: str) -> asyncio.Queue[dict[str, Any]]:
+        q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=32)
+        self._queues.setdefault((owner_key, case_id), []).append(q)
+        return q
+
+    def unsubscribe(self, owner_key: str, case_id: str, q: asyncio.Queue[dict[str, Any]]) -> None:
+        key = (owner_key, case_id)
+        subs = self._queues.get(key)
+        if not subs:
+            return
+        if q in subs:
+            subs.remove(q)
+        if not subs:
+            del self._queues[key]
+
+    def publish(self, owner_key: str, case_id: str, event: dict[str, Any]) -> int:
+        subs = self._queues.get((owner_key, case_id), [])
+        delivered = 0
+        for q in list(subs):
+            try:
+                q.put_nowait(event)
+                delivered += 1
+            except asyncio.QueueFull:
+                pass
+        return delivered
+
+
+ID_CANDIDATE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{2,63}$")
+
+
+def _collect_strings(value: Any, out: list[str], seen: set[str], limit: int = 120) -> None:
+    if len(out) >= limit:
+        return
+    if isinstance(value, str):
+        text = value.strip()
+        if text and text not in seen and ID_CANDIDATE_RE.match(text):
+            seen.add(text)
+            out.append(text)
+    elif isinstance(value, list):
+        for item in value:
+            _collect_strings(item, out, seen, limit)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if key in ("emb", "search_text", "cypher", "statement", "query"):
+                continue
+            _collect_strings(item, out, seen, limit)
+
+
+def extract_mcp_board_event(request_body: bytes, response_body: bytes, case_id: str) -> dict[str, Any] | None:
+    """Extract node ID candidates from a Relate MCP tools/call response to draw live on the board."""
+    try:
+        req = json.loads(request_body.decode("utf-8"))
+        resp = json.loads(response_body.decode("utf-8"))
+    except Exception:
+        return None
+    if not isinstance(req, dict) or req.get("method") != "tools/call":
+        return None
+    params = req.get("params") or {}
+    tool_name = str(params.get("name") or "")
+    if tool_name not in ("read_cypher", "write_cypher"):
+        return None
+    result = resp.get("result") if isinstance(resp, dict) else None
+    if not isinstance(result, dict) or result.get("isError"):
+        return None
+
+    ids: list[str] = []
+    seen: set[str] = set()
+    for block in result.get("content") or []:
+        if not isinstance(block, dict):
+            continue
+        text = block.get("text")
+        if not isinstance(text, str):
+            continue
+        try:
+            parsed = json.loads(text)
+            _collect_strings(parsed, ids, seen)
+        except Exception:
+            for tok in re.findall(r"\b[A-Za-z0-9][A-Za-z0-9_.:-]{3,40}\b", text):
+                if any(ch.isdigit() for ch in tok) and tok not in seen:
+                    seen.add(tok)
+                    ids.append(tok)
+                    if len(ids) >= 120:
+                        break
+    if not ids:
+        return None
+    return {
+        "type": "mcp_result",
+        "case_id": case_id,
+        "tool": tool_name,
+        "ids": ids,
+        "ts": int(time.time()),
+    }
 
 
 class SessionManager:
@@ -275,6 +377,7 @@ def create_app(config: RouterConfig | None = None, k8s_core_v1: Any = None) -> F
         if cfg.spawner_mode == "k8s"
         else SessionManager(cfg)
     )
+    event_bus = SessionEventBus()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -414,6 +517,38 @@ def create_app(config: RouterConfig | None = None, k8s_core_v1: Any = None) -> F
             media_type=upstream.headers.get("content-type", "application/json"),
         )
 
+    @app.get("/api/sessions/{case_id}/events")
+    async def stream_session_events(
+        case_id: str,
+        request: Request,
+        x_auth_request_email: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> StreamingResponse:
+        email = require_user(x_auth_request_email, authorization)
+        validate_case_id(case_id)
+        owner_key = sanitize_email_dir(email)
+        queue = event_bus.subscribe(owner_key, case_id)
+
+        async def event_stream():
+            try:
+                yield f"data: {json.dumps({'type': 'connected', 'case_id': case_id})}\n\n"
+                while True:
+                    if await request.is_disconnected():
+                        break
+                    try:
+                        event = await asyncio.wait_for(queue.get(), timeout=20.0)
+                        yield f"data: {json.dumps(event)}\n\n"
+                    except asyncio.TimeoutError:
+                        yield ": keepalive\n\n"
+            finally:
+                event_bus.unsubscribe(owner_key, case_id, queue)
+
+        return StreamingResponse(
+            event_stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
     @app.api_route("/mcp/{case_id}", methods=["GET", "POST", "DELETE"])
     async def proxy_mcp(
         case_id: str,
@@ -435,6 +570,10 @@ def create_app(config: RouterConfig | None = None, k8s_core_v1: Any = None) -> F
                 content=body,
                 headers=forward_headers,
             )
+        if request.method == "POST" and upstream.status_code == 200:
+            board_event = extract_mcp_board_event(body, upstream.content, case_id)
+            if board_event:
+                event_bus.publish(sanitize_email_dir(email), case_id, board_event)
         return Response(
             content=upstream.content,
             status_code=upstream.status_code,
@@ -443,6 +582,7 @@ def create_app(config: RouterConfig | None = None, k8s_core_v1: Any = None) -> F
 
     app.state.manager = manager
     app.state.config = cfg
+    app.state.event_bus = event_bus
     return app
 
 
