@@ -1,0 +1,23 @@
+# Minimal ARM64 container image for isolated per-analyst RelateDB session Pods (Design B).
+# Build: docker buildx build --platform linux/arm64 -f server/Dockerfile.relate-arm64 \
+#          --build-arg RELATE_URL=https://github.com/relatedb/relate/releases/download/v1.7.1/relate-linux-aarch64.tar.gz \
+#          -t ghcr.io/bettersandeep/redstring-relate-arm64:1.7.1 .
+FROM --platform=linux/arm64 debian:bookworm-slim
+
+ARG RELATE_URL=""
+
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -g 10001 relate \
+    && useradd -u 10001 -g 10001 -M -s /usr/sbin/nologin relate \
+    && mkdir -p /case /tmp && chown -R 10001:10001 /case /tmp
+
+# Provide either RELATE_URL at build time or copy a pre-downloaded Linux arm64 binary into server/bin/relate.
+COPY server/bin/ /usr/local/bin/
+RUN if [ -n "$RELATE_URL" ]; then \
+      curl -sSL "$RELATE_URL" | tar -xz -C /usr/local/bin && chmod +x /usr/local/bin/relate; \
+    fi
+
+USER 10001:10001
+EXPOSE 7687 8765
+ENTRYPOINT ["/usr/local/bin/relate"]

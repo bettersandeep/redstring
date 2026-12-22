@@ -1,0 +1,26 @@
+# Lock down isolated RelateDB session Pods:
+# - Ingress ONLY from redstring-router on ports 7687 (HTTP) and 8765 (MCP).
+# - ZERO outbound egress (no internet access, no lateral movement between session Pods).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: redstring-session-isolation
+  namespace: redstring-frm
+spec:
+  podSelector:
+    matchLabels:
+      app: redstring-session
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: redstring-router
+      ports:
+        - protocol: TCP
+          port: 7687
+        - protocol: TCP
+          port: 8765
+  egress: []

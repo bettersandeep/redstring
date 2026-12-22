@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redstring-frm-data
+  namespace: redstring-frm
+spec:
+  accessModes:
+    - ReadWriteMany
+  # Set to your cluster RWX StorageClass (e.g. efs-sc on AWS EKS, filestore on GKE, nfs-client).
+  storageClassName: efs-sc
+  resources:
+    requests:
+      storage: 100Gi
+---
+# Create real secrets out-of-band via SealedSecrets, ExternalSecrets, or kubectl create secret.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: redstring-secrets
+  namespace: redstring-frm
+type: Opaque
+stringData:
+  REDSTRING_TOKEN_SECRET: "REPLACE_WITH_OPENSSL_RAND_HEX_32"
+  OAUTH2_PROXY_CLIENT_ID: "REPLACE_WITH_OIDC_CLIENT_ID"
+  OAUTH2_PROXY_CLIENT_SECRET: "REPLACE_WITH_OIDC_CLIENT_SECRET"
+  OAUTH2_PROXY_COOKIE_SECRET: "REPLACE_WITH_32_BYTE_BASE64_SECRET"

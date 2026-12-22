@@ -7,6 +7,7 @@ MCP Bearer token) to isolated per-user and shared read-only RelateDB processes.
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 import hashlib
 import hmac
@@ -23,8 +24,12 @@ import time
 from typing import Any
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
-from fastapi.responses import JSONResponse
 import httpx
+
+try:
+    from server.k8s_spawner import K8sConfig, K8sSessionManager
+except ImportError:
+    from k8s_spawner import K8sConfig, K8sSessionManager
 
 logger = logging.getLogger("redstring.router")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -42,6 +47,7 @@ class RouterConfig:
     max_traversal_depth: int = 4
     public_base_url: str = "http://localhost:8080"
     dev_user_email: str | None = None
+    spawner_mode: str = "subprocess"
 
     @classmethod
     def from_env(cls) -> "RouterConfig":
@@ -59,6 +65,7 @@ class RouterConfig:
             max_traversal_depth=int(os.environ.get("REDSTRING_MAX_TRAVERSAL_DEPTH", "4")),
             public_base_url=os.environ.get("REDSTRING_PUBLIC_URL", "http://localhost:8080").rstrip("/"),
             dev_user_email=dev_email,
+            spawner_mode=os.environ.get("REDSTRING_SPAWNER", "subprocess").strip().lower(),
         )
 
 
@@ -73,6 +80,14 @@ class RelateSession:
     process: subprocess.Popen[bytes]
     started_at: float = field(default_factory=time.time)
     last_used_at: float = field(default_factory=time.time)
+
+    @property
+    def http_url(self) -> str:
+        return f"http://127.0.0.1:{self.http_port}"
+
+    @property
+    def mcp_url(self) -> str:
+        return f"http://127.0.0.1:{self.mcp_port}/mcp"
 
     def is_alive(self) -> bool:
         return self.process.poll() is None
@@ -253,10 +268,29 @@ class SessionManager:
             self.sessions.clear()
 
 
-def create_app(config: RouterConfig | None = None) -> FastAPI:
+def create_app(config: RouterConfig | None = None, k8s_core_v1: Any = None) -> FastAPI:
     cfg = config or RouterConfig.from_env()
-    manager = SessionManager(cfg)
-    app = FastAPI(title="RedString FRM Multi-User Router")
+    manager: Any = (
+        K8sSessionManager(cfg.data_root, K8sConfig.from_env(), core_v1=k8s_core_v1)
+        if cfg.spawner_mode == "k8s"
+        else SessionManager(cfg)
+    )
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        async def reaper_loop() -> None:
+            while True:
+                await asyncio.sleep(60)
+                await manager.reap_idle_sessions()
+
+        reaper_task = asyncio.create_task(reaper_loop())
+        try:
+            yield
+        finally:
+            reaper_task.cancel()
+            await manager.shutdown_all()
+
+    app = FastAPI(title="RedString FRM Multi-User Router", lifespan=lifespan)
 
     def require_user(
         x_auth_request_email: str | None = Header(default=None),
@@ -370,7 +404,7 @@ def create_app(config: RouterConfig | None = None) -> FastAPI:
         body = await request.body()
         async with httpx.AsyncClient(timeout=30.0) as client:
             upstream = await client.post(
-                f"http://127.0.0.1:{sess.http_port}/db/relate/query/v2",
+                f"{sess.http_url}/db/relate/query/v2",
                 content=body,
                 headers={"Content-Type": "application/json", "Accept": "application/json"},
             )
@@ -397,7 +431,7 @@ def create_app(config: RouterConfig | None = None) -> FastAPI:
         async with httpx.AsyncClient(timeout=60.0) as client:
             upstream = await client.request(
                 method=request.method,
-                url=f"http://127.0.0.1:{sess.mcp_port}/mcp",
+                url=sess.mcp_url,
                 content=body,
                 headers=forward_headers,
             )
@@ -406,22 +440,6 @@ def create_app(config: RouterConfig | None = None) -> FastAPI:
             status_code=upstream.status_code,
             media_type=upstream.headers.get("content-type", "application/json"),
         )
-
-    @app.on_event("startup")
-    async def start_reaper() -> None:
-        async def reaper_loop() -> None:
-            while True:
-                await asyncio.sleep(60)
-                await manager.reap_idle_sessions()
-
-        app.state.reaper_task = asyncio.create_task(reaper_loop())
-
-    @app.on_event("shutdown")
-    async def stop_all() -> None:
-        task = getattr(app.state, "reaper_task", None)
-        if task:
-            task.cancel()
-        await manager.shutdown_all()
 
     app.state.manager = manager
     app.state.config = cfg

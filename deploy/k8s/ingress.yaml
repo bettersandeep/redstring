@@ -1,0 +1,75 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: redstring-sso-ingress
+  namespace: redstring-frm
+  annotations:
+    nginx.ingress.kubernetes.io/auth-url: "https://$host/oauth2/auth"
+    nginx.ingress.kubernetes.io/auth-signin: "https://$host/oauth2/start?rd=$escaped_request_uri"
+    nginx.ingress.kubernetes.io/auth-response-headers: "X-Auth-Request-Email,X-Auth-Request-User"
+    nginx.ingress.kubernetes.io/proxy-body-size: "512m"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - redstring.internal.company.com
+      secretName: redstring-tls
+  rules:
+    - host: redstring.internal.company.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: redstring-router
+                port:
+                  number: 8000
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: redstring-web
+                port:
+                  number: 8080
+---
+# Separate Ingress for /oauth2 and /mcp (MCP uses per-user Bearer token auth in router.py).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: redstring-mcp-and-oauth-ingress
+  namespace: redstring-frm
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "120"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - redstring.internal.company.com
+      secretName: redstring-tls
+  rules:
+    - host: redstring.internal.company.com
+      http:
+        paths:
+          - path: /oauth2
+            pathType: Prefix
+            backend:
+              service:
+                name: oauth2-proxy
+                port:
+                  number: 4180
+          - path: /mcp
+            pathType: Prefix
+            backend:
+              service:
+                name: redstring-router
+                port:
+                  number: 8000
+          - path: /health
+            pathType: Exact
+            backend:
+              service:
+                name: redstring-router
+                port:
+                  number: 8000

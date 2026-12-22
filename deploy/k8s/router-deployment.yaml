@@ -1,0 +1,104 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redstring-router
+  namespace: redstring-frm
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: redstring-router
+  template:
+    metadata:
+      labels:
+        app: redstring-router
+    spec:
+      serviceAccountName: redstring-router
+      nodeSelector:
+        kubernetes.io/arch: arm64
+        kubernetes.io/os: linux
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: router
+          image: ghcr.io/bettersandeep/redstring-router-arm64:latest
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: REDSTRING_SPAWNER
+              value: "k8s"
+            - name: REDSTRING_K8S_NAMESPACE
+              value: "redstring-frm"
+            - name: REDSTRING_K8S_PVC
+              value: "redstring-frm-data"
+            - name: REDSTRING_RELATE_IMAGE
+              value: "ghcr.io/bettersandeep/redstring-relate-arm64:1.7.1"
+            - name: REDSTRING_DATA_ROOT
+              value: "/data/frm"
+            - name: REDSTRING_PUBLIC_URL
+              value: "https://redstring.internal.company.com"
+            - name: REDSTRING_IDLE_TIMEOUT_SEC
+              value: "1200"
+            - name: REDSTRING_MAX_TRAVERSAL_DEPTH
+              value: "4"
+            - name: REDSTRING_TOKEN_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: redstring-secrets
+                  key: REDSTRING_TOKEN_SECRET
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          volumeMounts:
+            - name: frm-data
+              mountPath: /data/frm
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: frm-data
+          persistentVolumeClaim:
+            claimName: redstring-frm-data
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redstring-router
+  namespace: redstring-frm
+spec:
+  type: ClusterIP
+  selector:
+    app: redstring-router
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
